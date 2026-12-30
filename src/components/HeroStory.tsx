@@ -1,0 +1,97 @@
+import { ArrowRight } from 'lucide-react';
+import { formatRelativeTime } from '../lib/firebaseRtdb';
+import { Article } from '../types/news';
+import { ArticleMedia } from './ArticleMedia';
+
+interface HeroStoryProps {
+  article: Article;
+  badgeText?: string;
+  onSelect: (article: Article) => void;
+}
+
+export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
+  const effectiveBadge =
+    badgeText ??
+    (article.category === 'WB'
+      ? 'West Bengal Desk'
+      : article.isTopStory
+        ? "Today's Top Stories"
+        : undefined);
+
+  return (
+    <article
+      onClick={() => onSelect(article)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(article);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      className="group grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-4 sm:p-5 lg:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_28px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.35)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+    >
+      {/* Large Editorial Photo */}
+      <div className="lg:col-span-7 overflow-hidden">
+        <ArticleMedia
+          src={article.imageUrl}
+          alt={article.headline}
+          variant={article.graphicVariant}
+          label={article.graphicLabel}
+          aspectClassName="aspect-[16/9]"
+          priority
+        />
+      </div>
+
+      {/* Hero Editorial Copy */}
+      <div className="lg:col-span-5 flex flex-col justify-between py-1">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium mb-3.5">
+            {effectiveBadge && (
+              <span className="inline-flex items-center rounded-sm bg-gradient-to-r from-[#dc2626] to-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white whitespace-nowrap">
+                {effectiveBadge}
+              </span>
+            )}
+            <span className="text-[#b91c1c] dark:text-[#fb923c] font-semibold tracking-wide">
+              {article.category}
+              {article.region ? ` · ${article.region}` : ''}
+            </span>
+            <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+              ·
+            </span>
+            <span className="text-[#5a5853] dark:text-[#a8a59e] tabular-nums">
+              {formatRelativeTime(article.publishedAt)}
+            </span>
+          </div>
+
+          <h1 className="font-serif text-[clamp(1.75rem,2.9vw,2.55rem)] font-bold leading-[1.15] tracking-tight text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors [text-wrap:balance]">
+            {article.headline}
+          </h1>
+
+          <p className="mt-4 text-[15px] leading-relaxed text-[#474540] dark:text-[#c7c4bc] line-clamp-3">
+            {article.summary}
+          </p>
+        </div>
+
+        <div className="mt-6 pt-4 border-t border-[#ece9e1] dark:border-[#24231f] flex items-center justify-between gap-4">
+          <div className="text-xs text-[#5a5853] dark:text-[#a8a59e] truncate">
+            <span className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc]">{article.author}</span>
+            <span aria-hidden="true" className="mx-1.5">
+              ·
+            </span>
+            <span>{article.location}</span>
+            <span aria-hidden="true" className="mx-1.5">
+              ·
+            </span>
+            <span className="tabular-nums">{article.readingTimeMinutes} min read</span>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#dc2626] dark:text-[#fb923c] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
+            Read Story
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}

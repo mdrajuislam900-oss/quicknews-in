@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>QuickNews IN — Fast. Fresh. India First.</title>
+    <meta
+      name="description"
+      content="Fast. Fresh. India First. Read verified coverage of India news, politics, business, technology, sports, and entertainment on QuickNews IN."
+    />
+    <meta
+      name="keywords"
+      content="QuickNews IN, India news, breaking news India, Indian politics, business news, ISRO, cricket news, Bollywood, Indian tech"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#fcfcfa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f0f0e" media="(prefers-color-scheme: dark)" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="QuickNews IN" />
+    <meta property="og:title" content="QuickNews IN — Fast. Fresh. India First." />
+    <meta property="og:image" content="/assets/aistudio/Gemini_Generated_Image_e4689041.png" />
+    <meta
+      property="og:description"
+      content="Fast. Fresh. India First. Verified coverage of India news, politics, business, technology, sports, and entertainment."
+    />
+    <meta property="og:locale" content="en_IN" />
+
+    <!-- Twitter / X Social Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="QuickNews IN — Fast. Fresh. India First." />
+    <meta
+      name="twitter:description"
+      content="Fast. Fresh. India First. Verified coverage of India news, politics, business, technology, sports, and entertainment."
+    />
+
+    <!-- Editorial Google Fonts: Playfair Display + Plus Jakarta Sans + IBM Plex Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Schema.org NewsMediaOrganization Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "NewsMediaOrganization",
+        "name": "QuickNews IN",
+        "description": "Fast. Fresh. India First. Independent Indian news portal covering national affairs, politics, technology, business, sports, and culture.",
+        "publishingPrinciples": "Editorial verification, concise key highlights, and clear separation between news reporting and commentary."
+      }
+    </script>
+
+    <!-- Prevent flash of wrong theme before React hydrates -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('bharat-pulse-theme');
+          if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#fcfcfa] text-[#141413] dark:bg-[#0f0f0e] dark:text-[#f2f1ed] antialiased selection:bg-[#b91c1c]/15 selection:text-[#991b1b] dark:selection:bg-[#ef4444]/25 dark:selection:text-[#fecaca]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

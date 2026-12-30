@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-paper: #fcfcfa;
+  --color-surface: #f4f3ef;
+  --color-ink: #141413;
+  --color-muted: #5a5853;
+  --color-rule: #e4e1d9;
+
+  --color-crimson: #b91c1c;
+  --color-crimson-hover: #991b1b;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  /* Subtle scrollbars for horizontal mobile category strip */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  /* Editorial drop cap for opening paragraph inside full article reader */
+  .editorial-dropcap::first-letter {
+    font-family: var(--font-serif);
+    font-weight: 700;
+    font-size: 3.35rem;
+    line-height: 0.85;
+    float: left;
+    padding-right: 0.5rem;
+    padding-top: 0.25rem;
+    color: #b91c1c;
+  }
+  .dark .editorial-dropcap::first-letter {
+    color: #f87171;
+  }
+}
+
+/* Smooth reduced-motion compliant transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

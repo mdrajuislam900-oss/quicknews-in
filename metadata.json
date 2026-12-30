@@ -1,0 +1,6 @@
+{
+  "name": "Bharat Pulse",
+  "description": "Independent Indian news portal covering national affairs, politics, technology, business, sports, and culture with a fast editorial broadsheet design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,167 @@
+import { JobListing } from '../types/news';
+
+const daysAgo = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+const daysFromNow = (d: number) => {
+  const date = new Date(Date.now() + d * 24 * 60 * 60 * 1000);
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * Fallback Jobs & Recruitment board data under `/jobs` schema.
+ * Replace or extend directly inside Firebase Realtime Database `/jobs/{id}`.
+ */
+export const SAMPLE_JOBS: JobListing[] = [
+  {
+    id: 'job-wbpsc-clerkship-2026',
+    title: 'Junior Administrative Clerk & Data Assistant',
+    organization: 'West Bengal Public Service Commission',
+    department: 'State Secretariat & District Collectorates',
+    category: 'Govt/PSU',
+    location: 'Kolkata & District Offices, WB',
+    qualification: 'Madhyamik (10th) or Higher Secondary with computer typing proficiency',
+    postedAt: daysAgo(1),
+    lastDate: daysFromNow(18),
+    vacancies: '1,420 Posts',
+    salaryRange: 'Pay Level 6 (₹22,700 – ₹58,500)',
+    applyUrl: 'https://wbpsc.gov.in/',
+    summary:
+      'State-level clerical recruitment covering district records, revenue desks, and digital citizen service windows across West Bengal.',
+    source: 'sample',
+  },
+  {
+    id: 'job-wbsedcl-tech-2026',
+    title: 'Sub-Station Operator & Junior Field Technician',
+    organization: 'WBSEDCL',
+    department: 'Distribution & Smart Grid Operations',
+    category: 'Field & Ops',
+    location: 'Malda, Murshidabad & North Bengal Circles',
+    qualification: 'ITI (Electrician / Wireman) or Diploma in Electrical Engineering',
+    postedAt: daysAgo(2),
+    lastDate: daysFromNow(12),
+    vacancies: '380 Posts',
+    salaryRange: '₹27,400 – ₹48,900 + Allowances',
+    applyUrl: 'https://www.wbsedcl.in/',
+    summary:
+      'Field maintenance, feeder switching, and smart-meter rollout roles supporting regional 33/11 kV sub-stations across northern and central districts.',
+    source: 'sample',
+  },
+  {
+    id: 'job-rrcer-apprentice-2026',
+    title: 'Eastern Railway Act Apprentice & Signal Trainee',
+    organization: 'Railway Recruitment Cell (Eastern Railway)',
+    department: 'Howrah, Sealdah & Malda Divisions',
+    category: 'Govt/PSU',
+    location: 'Howrah, Sealdah, Malda, Asansol',
+    qualification: '10th Pass (50% min.) with NCVT / SCVT ITI certificate in relevant trade',
+    postedAt: daysAgo(2),
+    lastDate: daysFromNow(9),
+    vacancies: '2,150 Slots',
+    salaryRange: 'Monthly Apprentice Stipend per Norms',
+    applyUrl: 'https://rrcer.org/',
+    summary:
+      'Hands-on track, electrical workshop, and signalling training positions across key Eastern Railway passenger and freight divisions.',
+    source: 'sample',
+  },
+  {
+    id: 'job-wbhealth-cho-2026',
+    title: 'Community Health Officer & Block Programme Assistant',
+    organization: 'Dept. of Health & Family Welfare, WB',
+    department: 'National Health Mission (West Bengal)',
+    category: 'Govt/PSU',
+    location: 'North Bengal, Purulia & South 24 Parganas',
+    qualification: 'B.Sc. Nursing / GNM or Graduate in Public Health / Life Sciences',
+    postedAt: daysAgo(3),
+    lastDate: daysFromNow(22),
+    vacancies: '640 Posts',
+    salaryRange: '₹25,000 fixed + Performance Incentives',
+    applyUrl: 'https://www.wbhealth.gov.in/',
+    summary:
+      'Primary healthcare coordination, digital patient registry entry, and maternal wellness outreach across block and sub-divisional clinics.',
+    source: 'sample',
+  },
+  {
+    id: 'job-iocl-field-ops',
+    title: 'Junior Engineering Assistant (Production & Pipeline)',
+    organization: 'Indian Oil Corporation Ltd. (IOCL)',
+    department: 'Eastern Region Refinery & Terminals',
+    category: 'Field & Ops',
+    location: 'Haldia, Siliguri & Durgapur',
+    qualification: '3-Year Diploma in Chemical / Mechanical / Electrical Engineering',
+    postedAt: daysAgo(4),
+    lastDate: daysFromNow(14),
+    vacancies: '145 Posts',
+    salaryRange: '₹25,000 – ₹1,05,000 (IDA Scale)',
+    applyUrl: 'https://iocl.com/latest-job-opening',
+    summary:
+      'Shift-based terminal operations, safety instrumentation monitoring, and pipeline integrity inspection across eastern fuel supply corridors.',
+    source: 'sample',
+  },
+  {
+    id: 'job-private-kolkata-fe',
+    title: 'Associate Software Engineer (Web & Cloud)',
+    organization: 'TuringGrid Solutions India',
+    department: 'Product Engineering',
+    category: 'Private',
+    location: 'Salt Lake Sector V, Kolkata (Hybrid)',
+    qualification: 'B.Tech / BCA / MCA with React, TypeScript, and REST API fundamentals',
+    postedAt: daysAgo(1),
+    lastDate: daysFromNow(25),
+    vacancies: '18 Roles',
+    salaryRange: '₹6.5 – ₹11.0 LPA',
+    applyUrl: 'https://www.ncs.gov.in/',
+    summary:
+      'Join a growing Kolkata engineering hub building high-traffic fintech dashboards, multilingual publishing platforms, and enterprise workflows.',
+    source: 'sample',
+  },
+  {
+    id: 'job-field-telecom-rigger',
+    title: 'Fibre Network Technician & Field Service Executive',
+    organization: 'Eastern Broadlink Networks',
+    department: 'Last-Mile Broadband Rollout',
+    category: 'Field & Ops',
+    location: 'Malda, Siliguri, Raiganj & Balurghat',
+    qualification: 'Higher Secondary (12th) or ITI; valid two-wheeler licence preferred',
+    postedAt: daysAgo(3),
+    lastDate: daysFromNow(16),
+    vacancies: '95 Roles',
+    salaryRange: '₹18,500 – ₹24,000 / month + Travel',
+    applyUrl: 'https://www.ncs.gov.in/',
+    summary:
+      'On-ground optical fibre splicing, ONT installation, and rapid fault restoration supporting expanding broadband access across North Bengal.',
+    source: 'sample',
+  },
+  {
+    id: 'job-private-fintech-ops',
+    title: 'Operations & Merchant Onboarding Analyst',
+    organization: 'PayBridge India Services',
+    department: 'SME Digital Payments',
+    category: 'Private',
+    location: 'Kolkata / Bengaluru (Remote-Friendly)',
+    qualification: 'Any Graduate with strong Excel/Sheets skills; Bengali & Hindi fluency a plus',
+    postedAt: daysAgo(5),
+    lastDate: daysFromNow(20),
+    vacancies: '30 Roles',
+    salaryRange: '₹3.8 – ₹5.5 LPA',
+    applyUrl: 'https://www.ncs.gov.in/',
+    summary:
+      'Manage KYC verification workflows, merchant activation tracking, and regional escalation resolution for QR and UPI business accounts.',
+    source: 'sample',
+  },
+  {
+    id: 'job-ssc-combined-2026',
+    title: 'Multi-Tasking Staff & Junior Secretariat Assistant',
+    organization: 'Staff Selection Commission (SSC ER)',
+    department: 'Central Ministries (Eastern Region)',
+    category: 'Govt/PSU',
+    location: 'Kolkata, Guwahati, Bhubaneswar & Patna',
+    qualification: '10th / 12th Pass from a recognised board as per post category',
+    postedAt: daysAgo(6),
+    lastDate: daysFromNow(11),
+    vacancies: '3,200+ All-India Posts',
+    salaryRange: 'Pay Level 1–2 (Central Scales)',
+    applyUrl: 'https://ssc.gov.in/',
+    summary:
+      'Annual central recruitment cycle for clerical support, archive management, and administrative assistance across eastern zone offices.',
+    source: 'sample',
+  },
+];
