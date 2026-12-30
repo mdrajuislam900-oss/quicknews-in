@@ -1,6 +1,8 @@
 name: Update QuickNews IN Feed
 
 on:
+  push:
+    branches: [main]
   schedule:
     # Run automatically every 2 hours (UTC)
     - cron: '0 */2 * * *'
