@@ -1,6 +1,7 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye } from 'lucide-react';
 import { useRef } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
+import { formatViewsLabel } from '../lib/engagementRtdb';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
@@ -10,6 +11,7 @@ import { StoryActionBar } from './StoryActionBar';
 interface HeroStoryProps {
   article: Article;
   badgeText?: string;
+  viewsCount?: number;
   onSelect: (article: Article) => void;
   speakingId?: string | null;
   isSpeechSupported?: boolean;
@@ -20,6 +22,7 @@ interface HeroStoryProps {
 export function HeroStory({
   article,
   badgeText,
+  viewsCount = 0,
   onSelect,
   speakingId,
   isSpeechSupported = false,
@@ -123,13 +126,13 @@ export function HeroStory({
 
         <div className="mt-6 pt-4 border-t border-[#ece9e1] dark:border-[#24231f] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
-            <div className="text-xs text-[#5a5853] dark:text-[#a8a59e] truncate">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5a5853] dark:text-[#a8a59e] min-w-0">
               {isExternal ? (
-                <span className="font-medium text-[#3f3d38] dark:text-[#d2cfc7]">
+                <span className="font-medium text-[#3f3d38] dark:text-[#d2cfc7] truncate">
                   {sourceHost ? `Source: ${sourceHost}` : 'QuickNews IN Summary'}
                 </span>
               ) : (
-                <>
+                <span className="truncate">
                   <span className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc]">
                     {article.author}
                   </span>
@@ -145,8 +148,15 @@ export function HeroStory({
                       <span className="tabular-nums">{article.readingTimeMinutes} min read</span>
                     </>
                   )}
-                </>
+                </span>
               )}
+              <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{formatViewsLabel(viewsCount)}</span>
+              </span>
             </div>
 
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#dc2626] dark:text-[#fb923c] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">

@@ -1,10 +1,20 @@
-import { ArrowLeft, ExternalLink, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Eye, Heart, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
+import {
+  ArticleStats,
+  formatCompactCount,
+  formatViewsLabel,
+  isArticleLiked,
+  recordArticleView,
+  subscribeArticleStats,
+  toggleArticleLike,
+} from '../lib/engagementRtdb';
 import { formatPubDate, getSourceHost, sanitizeHttpUrl } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { AdSlot } from './AdSlot';
 import { ArticleMedia } from './ArticleMedia';
+import { CommentsSection } from './CommentsSection';
 import { QuickNewsLogo } from './QuickNewsLogo';
 import { ShareTarget } from './ShareModal';
 import { StoryActionBar } from './StoryActionBar';
@@ -12,6 +22,7 @@ import { StoryActionBar } from './StoryActionBar';
 interface ArticleReaderProps {
   article: Article;
   relatedArticles: Article[];
+  initialStats?: ArticleStats;
   onClose: () => void;
   onSelectArticle: (article: Article) => void;
   speakingId?: string | null;
@@ -23,6 +34,7 @@ interface ArticleReaderProps {
 export function ArticleReader({
   article,
   relatedArticles,
+  initialStats,
   onClose,
   onSelectArticle,
   speakingId,
@@ -34,6 +46,13 @@ export function ArticleReader({
   const headlineRef = useRef<HTMLHeadingElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const [readProgress, setReadProgress] = useState(0);
+  const [stats, setStats] = useState<ArticleStats>({
+    views: initialStats?.views ?? 0,
+    likes: initialStats?.likes ?? 0,
+  });
+  const [liked, setLiked] = useState<boolean>(() => isArticleLiked(article.id));
+  const [isTogglingLike, setIsTogglingLike] = useState(false);
+  const [likeError, setLikeError] = useState<string | null>(null);
 
   const safeExternalUrl = sanitizeHttpUrl(article.externalLink);
   const sourceHost = getSourceHost(safeExternalUrl);
@@ -70,13 +89,59 @@ export function ArticleReader({
     };
   }, [onClose]);
 
-  // Reset scroll position when switching to a related article.
+  // Reset scroll, sync live stats, and record a deduplicated view when opening an article.
   useEffect(() => {
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
     setReadProgress(0);
+    setLiked(isArticleLiked(article.id));
+    setLikeError(null);
+    setStats({
+      views: initialStats?.views ?? 0,
+      likes: initialStats?.likes ?? 0,
+    });
+
+    const unsubscribe = subscribeArticleStats(article.id, (nextStats) => {
+      setStats(nextStats);
+    });
+    recordArticleView(article.id);
+
+    return () => {
+      unsubscribe();
+    };
   }, [article.id]);
+
+  const handleToggleLike = async () => {
+    if (isTogglingLike) return;
+    setIsTogglingLike(true);
+    setLikeError(null);
+
+    const prevLiked = liked;
+    const prevLikes = stats.likes;
+    const optimisticLiked = !prevLiked;
+    setLiked(optimisticLiked);
+    setStats((prev) => ({
+      ...prev,
+      likes: Math.max(0, prev.likes + (optimisticLiked ? 1 : -1)),
+    }));
+
+    try {
+      const result = await toggleArticleLike(article.id);
+      setLiked(result.liked);
+      if (result.likes !== null) {
+        setStats((prev) => ({ ...prev, likes: result.likes ?? prev.likes }));
+      }
+    } catch (err) {
+      setLiked(prevLiked);
+      setStats((prev) => ({ ...prev, likes: prevLikes }));
+      setLikeError(
+        err instanceof Error ? err.message : 'Unable to update like count right now.'
+      );
+    } finally {
+      setIsTogglingLike(false);
+    }
+  };
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -213,25 +278,67 @@ export function ArticleReader({
             {article.headline}
           </h1>
 
-          {/* Byline / Publish Time & Share Row */}
-          <div className="mt-6 py-4 border-y border-[#e4e1d9] dark:border-[#2a2925] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="text-sm">
-              <p className="font-semibold text-[#141413] dark:text-[#f2f1ed]">
-                {isExternalFeedItem
-                  ? sourceHost
-                    ? `Source: ${sourceHost}`
-                    : 'QuickNews IN Summary'
-                  : `By ${article.author}`}
-              </p>
-              {(exactPublishedDate || publishedLabel) && (
-                <p className="text-xs text-[#5a5853] dark:text-[#a8a59e] mt-0.5 tabular-nums">
-                  Published {exactPublishedDate ? `${exactPublishedDate} IST` : publishedLabel}
-                  {exactPublishedDate && publishedLabel && publishedLabel !== exactPublishedDate
-                    ? ` · ${publishedLabel}`
-                    : ''}
+          {/* Byline / Publish Time, Live Views, Like & Share Row */}
+          <div className="mt-6 py-4 border-y border-[#e4e1d9] dark:border-[#2a2925] flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm">
+                <p className="font-semibold text-[#141413] dark:text-[#f2f1ed]">
+                  {isExternalFeedItem
+                    ? sourceHost
+                      ? `Source: ${sourceHost}`
+                      : 'QuickNews IN Summary'
+                    : `By ${article.author}`}
                 </p>
-              )}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#5a5853] dark:text-[#a8a59e] mt-0.5 tabular-nums">
+                  {(exactPublishedDate || publishedLabel) && (
+                    <span>
+                      Published {exactPublishedDate ? `${exactPublishedDate} IST` : publishedLabel}
+                      {exactPublishedDate && publishedLabel && publishedLabel !== exactPublishedDate
+                        ? ` · ${publishedLabel}`
+                        : ''}
+                    </span>
+                  )}
+                  {(exactPublishedDate || publishedLabel) && (
+                    <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+                      ·
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 font-medium text-[#3f3d38] dark:text-[#cfccc4]">
+                    <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{formatViewsLabel(stats.views)}</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Live Like / Unlike Toggle */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleLike}
+                  disabled={isTogglingLike}
+                  aria-pressed={liked}
+                  aria-label={liked ? 'Unlike article' : 'Like article'}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[3px] text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626] ${
+                    liked
+                      ? 'border-[#dc2626] bg-[#fef2f2] text-[#b91c1c] dark:border-[#f87171] dark:bg-[#3f1616] dark:text-[#fca5a5]'
+                      : 'border-[#d6d3ca] dark:border-[#34322d] bg-[#f8f7f3] dark:bg-[#1a1916] text-[#2c2b28] dark:text-[#e5e3dc] hover:border-[#dc2626] hover:text-[#b91c1c] dark:hover:border-[#fb923c] dark:hover:text-[#fb923c]'
+                  }`}
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 shrink-0 ${liked ? 'fill-current' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{liked ? 'Liked' : 'Like'}</span>
+                  <span className="tabular-nums opacity-90">{formatCompactCount(stats.likes)}</span>
+                </button>
+              </div>
             </div>
+
+            {likeError && (
+              <p role="alert" className="text-xs text-[#b91c1c] dark:text-[#fca5a5]">
+                {likeError}
+              </p>
+            )}
 
             <StoryActionBar
               id={article.id}
@@ -344,6 +451,9 @@ export function ArticleReader({
               </a>
             </div>
           )}
+
+          {/* Live Reader Comments Section */}
+          <CommentsSection articleId={article.id} />
 
           {/* Related Stories */}
           {relatedArticles.length > 0 && (

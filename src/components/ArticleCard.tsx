@@ -1,6 +1,7 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye } from 'lucide-react';
 import { useRef } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
+import { formatViewsLabel } from '../lib/engagementRtdb';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
@@ -10,6 +11,7 @@ import { StoryActionBar } from './StoryActionBar';
 interface ArticleCardProps {
   article: Article;
   onSelect: (article: Article) => void;
+  viewsCount?: number;
   speakingId?: string | null;
   isSpeechSupported?: boolean;
   onToggleSpeak?: (id: string, text: string) => void;
@@ -19,6 +21,7 @@ interface ArticleCardProps {
 export function ArticleCard({
   article,
   onSelect,
+  viewsCount = 0,
   speakingId,
   isSpeechSupported = false,
   onToggleSpeak,
@@ -107,14 +110,26 @@ export function ArticleCard({
         )}
 
         <div className="mt-4 pt-3 border-t border-[#efede7] dark:border-[#24231f] flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="text-[#696660] dark:text-[#98958d] truncate">
-              {isExternal
-                ? sourceHost ?? 'QuickNews IN'
-                : article.readingTimeMinutes > 0
-                  ? `${article.readingTimeMinutes} min read`
-                  : article.location}
-            </span>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0 text-[#696660] dark:text-[#98958d]">
+              <span className="truncate">
+                {isExternal
+                  ? sourceHost ?? 'QuickNews IN'
+                  : article.readingTimeMinutes > 0
+                    ? `${article.readingTimeMinutes} min read`
+                    : article.location}
+              </span>
+              <span aria-hidden="true" className="text-[#b8b4aa] dark:text-[#5c5953] shrink-0">
+                ·
+              </span>
+              <span
+                className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0"
+                title={formatViewsLabel(viewsCount)}
+              >
+                <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{formatViewsLabel(viewsCount)}</span>
+              </span>
+            </div>
             <span className="inline-flex items-center gap-1 font-semibold text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors whitespace-nowrap shrink-0">
               Read More
               <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />

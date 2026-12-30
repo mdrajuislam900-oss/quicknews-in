@@ -13,6 +13,11 @@ import { LegalModal, LegalPageId } from './components/LegalModal';
 import { ShareModal, ShareTarget } from './components/ShareModal';
 import { useSpeechReader } from './hooks/useSpeechReader';
 import {
+  ArticleStats,
+  sanitizeRtdbKey,
+  subscribeAllNewsStats,
+} from './lib/engagementRtdb';
+import {
   fetchDrafts,
   fetchLiveScores,
   fetchQuickNewsFeed,
@@ -128,9 +133,26 @@ export default function App() {
   const [activeLegalPage, setActiveLegalPage] = useState<LegalPageId | null>(null);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [language, setLanguage] = useState<AppLanguage>(() => getSavedLanguage());
+  const [newsStats, setNewsStats] = useState<Record<string, ArticleStats>>({});
   const isMountedRef = useRef(true);
 
   const { speakingId, isSupported: isSpeechSupported, toggleSpeak } = useSpeechReader(language);
+
+  useEffect(() => {
+    const unsubscribe = subscribeAllNewsStats((nextStats) => {
+      if (isMountedRef.current) {
+        setNewsStats(nextStats);
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  const getArticleStats = useCallback(
+    (articleId: string): ArticleStats | undefined => newsStats[sanitizeRtdbKey(articleId)],
+    [newsStats]
+  );
 
   const handleChangeLanguage = useCallback((nextLang: AppLanguage) => {
     setLanguage(nextLang);
@@ -637,6 +659,7 @@ export default function App() {
               <section aria-label="Featured story" className="mb-6">
                 <HeroStory
                   article={heroArticle}
+                  viewsCount={getArticleStats(heroArticle.id)?.views ?? 0}
                   badgeText={
                     activeCategory === 'Top News'
                       ? "Today's Top Stories"
@@ -783,6 +806,7 @@ export default function App() {
                       <ArticleCard
                         key={article.id}
                         article={article}
+                        viewsCount={getArticleStats(article.id)?.views ?? 0}
                         onSelect={setSelectedArticle}
                         speakingId={speakingId}
                         isSpeechSupported={isSpeechSupported}
@@ -861,6 +885,7 @@ export default function App() {
         <ArticleReader
           article={selectedArticle}
           relatedArticles={relatedArticles}
+          initialStats={getArticleStats(selectedArticle.id)}
           onClose={() => setSelectedArticle(null)}
           onSelectArticle={setSelectedArticle}
           speakingId={speakingId}
