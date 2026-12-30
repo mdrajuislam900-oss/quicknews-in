@@ -38,6 +38,9 @@ const MAX_ITEMS_PER_SECTION = 12;
 const MAX_AGE_PRIMARY_HOURS = 24;
 const MAX_AGE_HARD_HOURS = 48;
 const REQUEST_TIMEOUT_MS = 15_000;
+const GEMINI_TIMEOUT_MS = 20_000;
+const GEMINI_PACE_DELAY_MS = 1_500;
+const TOTAL_BUDGET_MS = 120_000;
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-helium').trim();
 
 const FEED_SOURCES = {
@@ -291,11 +294,39 @@ async function createGeminiClient() {
     const { GoogleGenAI } = await import('@google/genai');
     return new GoogleGenAI({
       apiKey: GEMINI_API_KEY,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      httpOptions: {
+        timeout: GEMINI_TIMEOUT_MS,
+        retryOptions: { attempts: 1 },
+        headers: { 'User-Agent': 'aistudio-build' },
+      },
     });
   } catch (error) {
     logWarning(`Could not load @google/genai SDK (${error.message}). Using sanitized RSS fallback.`);
     return null;
+  }
+}
+
+function isRateLimitError(error) {
+  if (!error) return false;
+  if (error.status === 429 || error.code === 429) return true;
+  const text = `${error.message || ''} ${error.statusText || ''} ${error.error?.message || ''}`;
+  return /\b429\b|rate\s*limit|resource_exhausted|too\s+many\s+requests|quota/i.test(text);
+}
+
+async function runWithTimeout(promiseFactory, timeoutMs, label) {
+  const controller = new AbortController();
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([promiseFactory(controller.signal), timeoutPromise]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -564,10 +595,25 @@ function buildSanitizedRssItems(sectionKey, defaultCategory, rawItems) {
   });
 }
 
-async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItems) {
+async function rewriteSectionWithGemini(
+  ai,
+  sectionKey,
+  defaultCategory,
+  rawItems,
+  geminiState,
+  remainingBudgetMs
+) {
   if (rawItems.length === 0) return [];
   if (!ai) {
     console.log(`[${sectionKey}] Using sanitized RSS items (no Gemini client configured).`);
+    return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
+  }
+  if (geminiState.rateLimited) {
+    console.log(`[${sectionKey}] Skipping Gemini (429 rate limit active); using sanitized RSS items.`);
+    return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
+  }
+  if (remainingBudgetMs <= 5_000) {
+    logWarning(`[${sectionKey}] Runtime budget nearly exhausted; using sanitized RSS items.`);
     return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
   }
 
@@ -586,86 +632,93 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
           ? 'You are the World & Global Affairs editor for QuickNews IN. Rewrite each international news item into clean, original, neutral English journalism for Indian readers. Focus on major geopolitics, diplomacy, global economy, climate, science, and world events. Always use category "Global". Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
           : 'You are the Top News editor for QuickNews IN, an Indian digital newsroom. Rewrite each India-focused news item into clean, original, neutral English journalism. Focus on India, West Bengal, politics, economy, sports, tech, and business. Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.';
 
-  const maxAttempts = 2;
-  let lastError;
+  const callTimeoutMs = Math.min(GEMINI_TIMEOUT_MS, Math.max(5_000, remainingBudgetMs));
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      const interaction = await ai.interactions.create({
-        model: GEMINI_MODEL,
-        system_instruction: systemInstruction,
-        input:
-          `Rewrite all ${compactInput.length} items below into clean, original English JSON. ` +
-          `Use default category "${defaultCategory}" (or a tight fitting sub-category for Top News).\n\n` +
-          JSON.stringify(compactInput),
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: RESPONSE_SCHEMA,
-        },
-      });
+  try {
+    // Single fast attempt with strict timeout — never hang or retry on 429 rate limits.
+    const interaction = await runWithTimeout(
+      (signal) =>
+        ai.interactions.create(
+          {
+            model: GEMINI_MODEL,
+            system_instruction: systemInstruction,
+            input:
+              `Rewrite all ${compactInput.length} items below into clean, original English JSON. ` +
+              `Use default category "${defaultCategory}" (or a tight fitting sub-category for Top News).\n\n` +
+              JSON.stringify(compactInput),
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: RESPONSE_SCHEMA,
+            },
+          },
+          { signal, maxRetries: 0, timeout: callTimeoutMs }
+        ),
+      callTimeoutMs,
+      `[${sectionKey}] Gemini request`
+    );
 
-      const rawJson = interaction.output_text?.trim();
-      if (!rawJson) {
-        throw new Error('Gemini returned empty output_text');
-      }
+    const rawJson = interaction.output_text?.trim();
+    if (!rawJson) {
+      throw new Error('Gemini returned empty output_text');
+    }
 
-      const rewritten = JSON.parse(rawJson);
-      if (!Array.isArray(rewritten)) {
-        throw new Error('Gemini response was not a JSON array');
-      }
+    const rewritten = JSON.parse(rawJson);
+    if (!Array.isArray(rewritten)) {
+      throw new Error('Gemini response was not a JSON array');
+    }
 
-      const byIndex = new Map();
-      for (const entry of rewritten) {
-        if (entry && typeof entry.index === 'number') {
-          byIndex.set(entry.index, entry);
-        }
-      }
-
-      return rawItems.map((original, index) => {
-        const aiEntry = byIndex.get(index);
-        const fallbackHeadline = original.title.replace(/\s+-\s+[^-]+$/, '').trim() || original.title;
-        const headline =
-          typeof aiEntry?.headline === 'string' && aiEntry.headline.trim().length > 5
-            ? aiEntry.headline.trim()
-            : fallbackHeadline;
-        const shortSummary =
-          typeof aiEntry?.shortSummary === 'string' && aiEntry.shortSummary.trim().length > 10
-            ? aiEntry.shortSummary.trim()
-            : original.description || fallbackHeadline;
-        const category =
-          typeof aiEntry?.category === 'string' && aiEntry.category.trim().length > 1
-            ? aiEntry.category.trim()
-            : defaultCategory;
-        const imageUrl =
-          original.imageUrl ||
-          getFallbackImageUrl(sectionKey, category, headline, shortSummary);
-
-        return {
-          id: makeItemId(sectionKey, original.link, index),
-          headline,
-          shortSummary,
-          category,
-          link: original.link,
-          pubDate: original.pubDate,
-          imageUrl,
-        };
-      });
-    } catch (error) {
-      lastError = error;
-      console.warn(`[${sectionKey}] Gemini attempt ${attempt}/${maxAttempts} failed:`, error.message);
-      if (attempt < maxAttempts) {
-        const backoffMs = 1500 * Math.pow(2, attempt - 1);
-        await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    const byIndex = new Map();
+    for (const entry of rewritten) {
+      if (entry && typeof entry.index === 'number') {
+        byIndex.set(entry.index, entry);
       }
     }
-  }
 
-  logWarning(
-    `[${sectionKey}] Gemini rewrite unavailable (${lastError?.message || 'unknown error'}). Falling back to sanitized RSS items.`
-  );
-  return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
+    console.log(`[${sectionKey}] Rewrote ${rawItems.length} item(s) via Gemini.`);
+    return rawItems.map((original, index) => {
+      const aiEntry = byIndex.get(index);
+      const fallbackHeadline = original.title.replace(/\s+-\s+[^-]+$/, '').trim() || original.title;
+      const headline =
+        typeof aiEntry?.headline === 'string' && aiEntry.headline.trim().length > 5
+          ? aiEntry.headline.trim()
+          : fallbackHeadline;
+      const shortSummary =
+        typeof aiEntry?.shortSummary === 'string' && aiEntry.shortSummary.trim().length > 10
+          ? aiEntry.shortSummary.trim()
+          : original.description || fallbackHeadline;
+      const category =
+        typeof aiEntry?.category === 'string' && aiEntry.category.trim().length > 1
+          ? aiEntry.category.trim()
+          : defaultCategory;
+      const imageUrl =
+        original.imageUrl ||
+        getFallbackImageUrl(sectionKey, category, headline, shortSummary);
+
+      return {
+        id: makeItemId(sectionKey, original.link, index),
+        headline,
+        shortSummary,
+        category,
+        link: original.link,
+        pubDate: original.pubDate,
+        imageUrl,
+      };
+    });
+  } catch (error) {
+    if (isRateLimitError(error)) {
+      geminiState.rateLimited = true;
+      logWarning(
+        `[${sectionKey}] Gemini 429 rate limit hit (${error.message}). Immediately falling back to sanitized RSS items and skipping Gemini for remaining sections.`
+      );
+    } else {
+      logWarning(
+        `[${sectionKey}] Gemini rewrite skipped (${error?.message || 'unknown error'}). Falling back to sanitized RSS items.`
+      );
+    }
+    return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
+  }
 }
 
 async function fetchExistingFirebasePayload() {
@@ -733,6 +786,7 @@ async function safeFetchSection(sectionKey, config) {
 }
 
 async function main() {
+  const startedAt = Date.now();
   const env = validateEnv();
   if (!env.canPushToFirebase) {
     for (const issue of env.issues) {
@@ -768,24 +822,51 @@ async function main() {
     return;
   }
 
-  console.log(
-    ai
-      ? `Processing items via Gemini (${GEMINI_MODEL}) with sanitized RSS fallback...`
-      : 'Processing sanitized RSS items (no Gemini API key configured)...'
-  );
-
-  const [freshTopNews, freshWb, freshJobs, freshGlobal, existing] = await Promise.all([
-    rewriteSectionWithGemini(ai, 'topNews', FEED_SOURCES.topNews.label, rawTopNews),
-    rewriteSectionWithGemini(ai, 'wb', FEED_SOURCES.wb.label, rawWb),
-    rewriteSectionWithGemini(ai, 'jobs', FEED_SOURCES.jobs.label, rawJobs),
-    rewriteSectionWithGemini(ai, 'global', FEED_SOURCES.global.label, rawGlobal),
+  const needsExistingMerge =
     rawTopNews.length === 0 ||
     rawWb.length === 0 ||
     rawJobs.length === 0 ||
-    rawGlobal.length === 0
-      ? fetchExistingFirebasePayload()
-      : Promise.resolve(null),
-  ]);
+    rawGlobal.length === 0;
+  const existingPromise = needsExistingMerge
+    ? fetchExistingFirebasePayload()
+    : Promise.resolve(null);
+
+  console.log(
+    ai
+      ? `Processing items sequentially via Gemini (${GEMINI_MODEL}) with fast 429 RSS fallback...`
+      : 'Processing sanitized RSS items (no Gemini API key configured)...'
+  );
+
+  // Process sections sequentially so Gemini never gets burst-throttled and 429 short-circuits immediately.
+  const geminiState = { rateLimited: false };
+  const sectionInputs = [
+    ['topNews', FEED_SOURCES.topNews.label, rawTopNews],
+    ['wb', FEED_SOURCES.wb.label, rawWb],
+    ['jobs', FEED_SOURCES.jobs.label, rawJobs],
+    ['global', FEED_SOURCES.global.label, rawGlobal],
+  ];
+  const freshBySection = {};
+
+  for (let i = 0; i < sectionInputs.length; i += 1) {
+    const [key, label, items] = sectionInputs[i];
+    const elapsedMs = Date.now() - startedAt;
+    const remainingBudgetMs = TOTAL_BUDGET_MS - 15_000 - elapsedMs; // Reserve 15s for Firebase PUT.
+
+    freshBySection[key] = await rewriteSectionWithGemini(
+      ai,
+      key,
+      label,
+      items,
+      geminiState,
+      remainingBudgetMs
+    );
+
+    if (ai && !geminiState.rateLimited && items.length > 0 && i < sectionInputs.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, GEMINI_PACE_DELAY_MS));
+    }
+  }
+
+  const existing = await existingPromise;
 
   const mergeSection = (key, fresh) => {
     if (fresh.length > 0) return fresh;
@@ -799,10 +880,10 @@ async function main() {
   };
 
   const payload = {
-    topNews: mergeSection('topNews', freshTopNews),
-    wb: mergeSection('wb', freshWb),
-    jobs: mergeSection('jobs', freshJobs),
-    global: mergeSection('global', freshGlobal),
+    topNews: mergeSection('topNews', freshBySection.topNews),
+    wb: mergeSection('wb', freshBySection.wb),
+    jobs: mergeSection('jobs', freshBySection.jobs),
+    global: mergeSection('global', freshBySection.global),
     updatedAt: new Date().toISOString(),
   };
 
@@ -814,8 +895,9 @@ async function main() {
     return;
   }
 
+  const totalSec = ((Date.now() - startedAt) / 1000).toFixed(1);
   console.log(
-    `Done! Updated /quicknews.json at ${payload.updatedAt} (topNews: ${payload.topNews.length}, wb: ${payload.wb.length}, jobs: ${payload.jobs.length}, global: ${payload.global.length})`
+    `Done in ${totalSec}s! Updated /quicknews.json at ${payload.updatedAt} (topNews: ${payload.topNews.length}, wb: ${payload.wb.length}, jobs: ${payload.jobs.length}, global: ${payload.global.length})`
   );
 }
 
