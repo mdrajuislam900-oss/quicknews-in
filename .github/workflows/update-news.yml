@@ -2,15 +2,15 @@ name: Update QuickNews IN Feed
 
 on:
   schedule:
-    # Run every 4 hours (UTC)
-    - cron: '0 */4 * * *'
+    # Run automatically every 2 hours (UTC)
+    - cron: '0 */2 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: update-quicknews-feed
+  group: update-news-feed
   cancel-in-progress: false
 
 jobs:
