@@ -31,6 +31,7 @@ export interface QuickNewsFeedItem {
   category?: string;
   link?: string;
   pubDate?: string;
+  imageUrl?: string;
 }
 
 export interface QuickNewsPayload {
@@ -60,6 +61,7 @@ export interface Article {
   body: string[];
   featured?: boolean;
   isTopStory?: boolean;
+  isJob?: boolean;
   region?: Exclude<WBRegionFilter, 'All WB'>;
   source?: 'firebase' | 'sample' | 'published-draft';
 }
@@ -85,6 +87,7 @@ export interface JobListing {
   salaryRange?: string;
   applyUrl: string;
   summary: string;
+  imageUrl?: string;
   source?: 'firebase' | 'sample';
 }
 

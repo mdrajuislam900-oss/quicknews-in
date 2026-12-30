@@ -1,5 +1,6 @@
-import { Briefcase, Calendar, ExternalLink, GraduationCap, MapPin, RefreshCw } from 'lucide-react';
+import { ArrowRight, Briefcase, Calendar, GraduationCap, MapPin, RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
 import {
   formatPubDate,
   formatShortDate,
@@ -8,11 +9,13 @@ import {
   sanitizeHttpUrl,
 } from '../lib/firebaseRtdb';
 import { JobListing } from '../types/news';
+import { ArticleMedia } from './ArticleMedia';
 
 interface JobsBoardProps {
   jobs: JobListing[];
   searchQuery: string;
   onClearGlobalSearch: () => void;
+  onSelectJob: (job: JobListing) => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
 }
@@ -30,6 +33,7 @@ export function JobsBoard({
   jobs,
   searchQuery,
   onClearGlobalSearch,
+  onSelectJob,
   onRefresh,
   isRefreshing = false,
 }: JobsBoardProps) {
@@ -92,7 +96,7 @@ export function JobsBoard({
               Government Jobs &amp; Recruitment Updates
             </h1>
             <p className="mt-1.5 text-sm text-[#4f4d47] dark:text-[#bdbab2] max-w-2xl">
-              Live India and West Bengal recruitment alerts linking directly to the original announcement.
+              Click any recruitment update to read the full summary inside QuickNews IN before visiting the official notice.
             </p>
           </div>
 
@@ -209,126 +213,134 @@ export function JobsBoard({
             const hasMetaRows = Boolean(job.location || job.qualification || job.lastDate);
             const daysLeft = job.lastDate ? getDaysRemaining(job.lastDate) : null;
             const closingSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 10;
+            const fallbackImage = getCategoryFallbackImage(
+              'Jobs',
+              undefined,
+              `${job.rawCategory || ''} ${job.title} ${job.summary}`
+            );
 
             return (
               <article
                 key={job.id}
-                className="flex flex-col h-full bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-5 shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:border-[#cfcac0] dark:hover:border-[#3e3c35] hover:shadow-[0_8px_22px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_22px_rgba(0,0,0,0.3)] transition-all duration-200"
+                onClick={() => onSelectJob(job)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectJob(job);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                className="group flex flex-col h-full bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:border-[#cfcac0] dark:hover:border-[#3e3c35] hover:shadow-[0_8px_22px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_22px_rgba(0,0,0,0.3)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
               >
-                {/* Top Row: Category Badge & Posted Time */}
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 text-[11px] font-bold rounded-sm border whitespace-nowrap ${CATEGORY_BADGE_STYLE[job.category]}`}
-                  >
-                    {job.rawCategory || job.category}
-                  </span>
-                  {postedLabel && (
-                    <span className="text-[11px] font-medium text-[#696660] dark:text-[#98958d] tabular-nums whitespace-nowrap">
-                      {postedLabel}
-                    </span>
-                  )}
-                </div>
+                {/* Cohesive editorial banner image */}
+                <ArticleMedia
+                  src={job.imageUrl}
+                  fallbackSrc={fallbackImage}
+                  alt={job.title}
+                  variant="economy"
+                  label={job.rawCategory || job.category}
+                  aspectClassName="aspect-[16/9]"
+                />
 
-                {/* Title (clickable when valid external URL is available) */}
-                <h3 className="font-serif text-[19px] font-bold leading-snug text-[#141413] dark:text-[#f5f4f0] [text-wrap:balance]">
-                  {safeApplyUrl ? (
-                    <a
-                      href={safeApplyUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-[#b91c1c] dark:hover:text-[#fb923c] transition-colors focus-visible:outline-none focus-visible:underline"
+                <div className="flex flex-col flex-1 p-5">
+                  {/* Top Row: Category Badge & Posted Time */}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 text-[11px] font-bold rounded-sm border whitespace-nowrap ${CATEGORY_BADGE_STYLE[job.category]}`}
                     >
-                      {job.title}
-                    </a>
-                  ) : (
-                    job.title
-                  )}
-                </h3>
-
-                {job.organization && (
-                  <p className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-[#b91c1c] dark:text-[#fb923c]">
-                    <Briefcase className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{job.organization}</span>
-                  </p>
-                )}
-                {job.department && (
-                  <p className="mt-0.5 text-xs text-[#696660] dark:text-[#98958d] truncate">
-                    {job.department}
-                  </p>
-                )}
-
-                {job.summary && (
-                  <p className="mt-3 text-[13.5px] leading-relaxed text-[#4f4d47] dark:text-[#c7c4bc] flex-1">
-                    {job.summary}
-                  </p>
-                )}
-
-                {/* Conditional Structured Details (only when present in data) */}
-                {hasMetaRows && (
-                  <dl className="mt-4 pt-3.5 border-t border-[#efede7] dark:border-[#24231f] space-y-2 text-xs">
-                    {job.location && (
-                      <div className="flex items-start gap-2">
-                        <MapPin className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0 mt-0.5" />
-                        <dt className="sr-only">Location</dt>
-                        <dd className="text-[#2c2b28] dark:text-[#e5e3dc]">{job.location}</dd>
-                      </div>
-                    )}
-                    {job.qualification && (
-                      <div className="flex items-start gap-2">
-                        <GraduationCap className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0 mt-0.5" />
-                        <dt className="sr-only">Qualification</dt>
-                        <dd className="text-[#3f3d38] dark:text-[#d2cfc7]">{job.qualification}</dd>
-                      </div>
-                    )}
-                    {job.lastDate && (
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0" />
-                          <dt className="text-[#696660] dark:text-[#98958d]">Last Date:</dt>
-                          <dd className="font-semibold text-[#141413] dark:text-[#f5f4f0] tabular-nums">
-                            {formatShortDate(job.lastDate)}
-                          </dd>
-                        </div>
-                        {closingSoon && (
-                          <span className="text-[11px] font-semibold text-[#b91c1c] dark:text-[#fca5a5]">
-                            Closing soon ({daysLeft === 0 ? 'today' : `${daysLeft}d left`})
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </dl>
-                )}
-
-                {/* Bottom Action Footer */}
-                <div className="mt-5 pt-4 flex items-center justify-between gap-3 border-t border-[#efede7] dark:border-[#24231f]">
-                  <div className="min-w-0 text-xs">
-                    {job.vacancies ? (
-                      <p className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc] tabular-nums truncate">
-                        {job.vacancies}
-                      </p>
-                    ) : sourceHost ? (
-                      <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
-                        Source: {sourceHost}
-                      </p>
-                    ) : null}
-                    {job.salaryRange && (
-                      <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
-                        {job.salaryRange}
-                      </p>
+                      {job.rawCategory || job.category}
+                    </span>
+                    {postedLabel && (
+                      <span className="text-[11px] font-medium text-[#696660] dark:text-[#98958d] tabular-nums whitespace-nowrap">
+                        {postedLabel}
+                      </span>
                     )}
                   </div>
 
-                  {safeApplyUrl && (
-                    <a
-                      href={safeApplyUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-gradient-to-r from-[#dc2626] to-[#ea580c] hover:from-[#b91c1c] hover:to-[#c2410c] text-white text-xs font-bold tracking-wide transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#141412]"
-                    >
-                      <span>{hasMetaRows ? 'Apply Now' : 'View Notice'}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                  {/* Title */}
+                  <h3 className="font-serif text-[19px] font-bold leading-snug text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors [text-wrap:balance]">
+                    {job.title}
+                  </h3>
+
+                  {job.organization && (
+                    <p className="mt-1 flex items-center gap-1.5 text-[13px] font-semibold text-[#b91c1c] dark:text-[#fb923c]">
+                      <Briefcase className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{job.organization}</span>
+                    </p>
                   )}
+                  {job.department && (
+                    <p className="mt-0.5 text-xs text-[#696660] dark:text-[#98958d] truncate">
+                      {job.department}
+                    </p>
+                  )}
+
+                  {job.summary && (
+                    <p className="mt-3 text-[13.5px] leading-relaxed text-[#4f4d47] dark:text-[#c7c4bc] line-clamp-3 flex-1">
+                      {job.summary}
+                    </p>
+                  )}
+
+                  {/* Conditional Structured Details */}
+                  {hasMetaRows && (
+                    <dl className="mt-4 pt-3.5 border-t border-[#efede7] dark:border-[#24231f] space-y-2 text-xs">
+                      {job.location && (
+                        <div className="flex items-start gap-2">
+                          <MapPin className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0 mt-0.5" />
+                          <dt className="sr-only">Location</dt>
+                          <dd className="text-[#2c2b28] dark:text-[#e5e3dc]">{job.location}</dd>
+                        </div>
+                      )}
+                      {job.qualification && (
+                        <div className="flex items-start gap-2">
+                          <GraduationCap className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0 mt-0.5" />
+                          <dt className="sr-only">Qualification</dt>
+                          <dd className="text-[#3f3d38] dark:text-[#d2cfc7]">{job.qualification}</dd>
+                        </div>
+                      )}
+                      {job.lastDate && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+                          <div className="flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0" />
+                            <dt className="text-[#696660] dark:text-[#98958d]">Last Date:</dt>
+                            <dd className="font-semibold text-[#141413] dark:text-[#f5f4f0] tabular-nums">
+                              {formatShortDate(job.lastDate)}
+                            </dd>
+                          </div>
+                          {closingSoon && (
+                            <span className="text-[11px] font-semibold text-[#b91c1c] dark:text-[#fca5a5]">
+                              Closing soon ({daysLeft === 0 ? 'today' : `${daysLeft}d left`})
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </dl>
+                  )}
+
+                  {/* Bottom Action Footer */}
+                  <div className="mt-5 pt-4 flex items-center justify-between gap-3 border-t border-[#efede7] dark:border-[#24231f]">
+                    <div className="min-w-0 text-xs">
+                      {job.vacancies ? (
+                        <p className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc] tabular-nums truncate">
+                          {job.vacancies}
+                        </p>
+                      ) : sourceHost ? (
+                        <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
+                          Source: {sourceHost}
+                        </p>
+                      ) : null}
+                      {job.salaryRange && (
+                        <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
+                          {job.salaryRange}
+                        </p>
+                      )}
+                    </div>
+
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-gradient-to-r from-[#dc2626] to-[#ea580c] group-hover:from-[#b91c1c] group-hover:to-[#c2410c] text-white text-xs font-bold tracking-wide transition-all whitespace-nowrap shrink-0">
+                      <span>View Details</span>
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </div>
                 </div>
               </article>
             );

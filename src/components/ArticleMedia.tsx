@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GraphicVariant } from '../types/news';
 
 interface ArticleMediaProps {
   src?: string;
+  fallbackSrc?: string;
   alt: string;
   variant?: GraphicVariant;
   label?: string;
@@ -128,6 +129,7 @@ function EditorialPlate({
 
 export function ArticleMedia({
   src,
+  fallbackSrc,
   alt,
   variant = 'policy',
   label,
@@ -135,9 +137,25 @@ export function ArticleMedia({
   className = '',
   priority = false,
 }: ArticleMediaProps) {
-  const [hasError, setHasError] = useState(false);
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'plate'>(() => {
+    if (src) return 'primary';
+    if (fallbackSrc) return 'fallback';
+    return 'plate';
+  });
 
-  if (!src || hasError) {
+  useEffect(() => {
+    if (src) {
+      setStage('primary');
+    } else if (fallbackSrc) {
+      setStage('fallback');
+    } else {
+      setStage('plate');
+    }
+  }, [src, fallbackSrc]);
+
+  const activeSrc = stage === 'primary' ? src : stage === 'fallback' ? fallbackSrc : undefined;
+
+  if (!activeSrc || stage === 'plate') {
     return (
       <div className={`relative w-full overflow-hidden bg-[#f0eee8] dark:bg-[#1c1b18] ${aspectClassName} ${className}`}>
         <EditorialPlate variant={variant} label={label || alt} />
@@ -148,12 +166,18 @@ export function ArticleMedia({
   return (
     <div className={`relative w-full overflow-hidden bg-[#eceae3] dark:bg-[#1c1b18] ${aspectClassName} ${className}`}>
       <img
-        src={src}
+        src={activeSrc}
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}
         decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => setHasError(true)}
+        onError={() => {
+          if (stage === 'primary' && fallbackSrc && fallbackSrc !== src) {
+            setStage('fallback');
+          } else {
+            setStage('plate');
+          }
+        }}
         className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
       />
     </div>

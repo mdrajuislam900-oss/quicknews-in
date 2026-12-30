@@ -1,4 +1,5 @@
-import { ArrowRight, ExternalLink } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
@@ -13,14 +14,28 @@ export function ArticleCard({ article, onSelect }: ArticleCardProps) {
   const categoryLabel = article.displayCategory ?? article.category;
   const sourceHost = getSourceHost(article.externalLink);
   const isExternal = Boolean(article.externalLink);
+  const fallbackImage = getCategoryFallbackImage(
+    article.category,
+    article.region,
+    `${categoryLabel} ${article.headline} ${article.summary}`
+  );
 
-  const cardClassName =
-    'group flex flex-col h-full bg-white dark:bg-[#141412] border border-[#e6e3db] dark:border-[#292824] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:border-[#d3cec2] dark:hover:border-[#3d3b34] hover:shadow-[0_8px_22px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_22px_rgba(0,0,0,0.32)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]';
-
-  const content = (
-    <>
+  return (
+    <article
+      onClick={() => onSelect(article)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(article);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      className="group flex flex-col h-full bg-white dark:bg-[#141412] border border-[#e6e3db] dark:border-[#292824] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:border-[#d3cec2] dark:hover:border-[#3d3b34] hover:shadow-[0_8px_22px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_22px_rgba(0,0,0,0.32)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+    >
       <ArticleMedia
         src={article.imageUrl}
+        fallbackSrc={fallbackImage}
         alt={article.headline}
         variant={article.graphicVariant}
         label={article.graphicLabel}
@@ -65,56 +80,17 @@ export function ArticleCard({ article, onSelect }: ArticleCardProps) {
         <div className="mt-4 pt-3 border-t border-[#efede7] dark:border-[#24231f] flex items-center justify-between gap-3 text-xs">
           <span className="text-[#696660] dark:text-[#98958d] truncate">
             {isExternal
-              ? sourceHost ?? 'External source'
+              ? sourceHost ?? 'QuickNews IN'
               : article.readingTimeMinutes > 0
                 ? `${article.readingTimeMinutes} min read`
                 : article.location}
           </span>
           <span className="inline-flex items-center gap-1 font-semibold text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors whitespace-nowrap shrink-0">
-            {isExternal ? (
-              <>
-                Read Story
-                <ExternalLink className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-              </>
-            ) : (
-              <>
-                Read More
-                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-              </>
-            )}
+            Read More
+            <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
           </span>
         </div>
       </div>
-    </>
-  );
-
-  if (isExternal) {
-    return (
-      <a
-        href={article.externalLink}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cardClassName}
-      >
-        {content}
-      </a>
-    );
-  }
-
-  return (
-    <article
-      onClick={() => onSelect(article)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(article);
-        }
-      }}
-      role="button"
-      tabIndex={0}
-      className={cardClassName}
-    >
-      {content}
     </article>
   );
 }

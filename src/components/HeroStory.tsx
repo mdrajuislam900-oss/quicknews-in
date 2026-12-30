@@ -1,4 +1,5 @@
-import { ArrowRight, ExternalLink } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
@@ -22,16 +23,30 @@ export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
   const categoryLabel = article.displayCategory ?? article.category;
   const sourceHost = getSourceHost(article.externalLink);
   const isExternal = Boolean(article.externalLink);
+  const fallbackImage = getCategoryFallbackImage(
+    article.category,
+    article.region,
+    `${categoryLabel} ${article.headline} ${article.summary}`
+  );
 
-  const cardClassName =
-    'group grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-4 sm:p-5 lg:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_28px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.35)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]';
-
-  const content = (
-    <>
+  return (
+    <article
+      onClick={() => onSelect(article)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(article);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      className="group grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-4 sm:p-5 lg:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_28px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.35)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+    >
       {/* Large Editorial Media */}
       <div className="lg:col-span-7 overflow-hidden">
         <ArticleMedia
           src={article.imageUrl}
+          fallbackSrc={fallbackImage}
           alt={article.headline}
           variant={article.graphicVariant}
           label={article.graphicLabel}
@@ -80,7 +95,7 @@ export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
           <div className="text-xs text-[#5a5853] dark:text-[#a8a59e] truncate">
             {isExternal ? (
               <span className="font-medium text-[#3f3d38] dark:text-[#d2cfc7]">
-                {sourceHost ? `Source: ${sourceHost}` : 'External source'}
+                {sourceHost ? `Source: ${sourceHost}` : 'QuickNews IN Summary'}
               </span>
             ) : (
               <>
@@ -104,50 +119,11 @@ export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
           </div>
 
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#dc2626] dark:text-[#fb923c] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
-            {isExternal ? (
-              <>
-                Read Original
-                <ExternalLink className="w-3.5 h-3.5" />
-              </>
-            ) : (
-              <>
-                Read Story
-                <ArrowRight className="w-3.5 h-3.5" />
-              </>
-            )}
+            Read Story
+            <ArrowRight className="w-3.5 h-3.5" />
           </span>
         </div>
       </div>
-    </>
-  );
-
-  if (isExternal) {
-    return (
-      <a
-        href={article.externalLink}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cardClassName}
-      >
-        {content}
-      </a>
-    );
-  }
-
-  return (
-    <article
-      onClick={() => onSelect(article)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(article);
-        }
-      }}
-      role="button"
-      tabIndex={0}
-      className={cardClassName}
-    >
-      {content}
     </article>
   );
 }

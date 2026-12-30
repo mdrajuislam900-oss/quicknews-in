@@ -1,6 +1,7 @@
-import { ArrowLeft, Check, Copy, Share2, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, ExternalLink, Share2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatRelativeTime } from '../lib/firebaseRtdb';
+import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
+import { formatPubDate, getSourceHost, sanitizeHttpUrl } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { AdSlot } from './AdSlot';
 import { ArticleMedia } from './ArticleMedia';
@@ -22,6 +23,19 @@ export function ArticleReader({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [readProgress, setReadProgress] = useState(0);
   const [copied, setCopied] = useState(false);
+
+  const safeExternalUrl = sanitizeHttpUrl(article.externalLink);
+  const sourceHost = getSourceHost(safeExternalUrl);
+  const isExternalFeedItem = Boolean(safeExternalUrl);
+  const categoryLabel =
+    article.displayCategory ??
+    (article.category === 'WB' ? 'West Bengal' : article.category);
+  const publishedLabel = formatPubDate(article.publishedAt);
+  const fallbackImage = getCategoryFallbackImage(
+    article.isJob ? 'Jobs' : article.category,
+    article.region,
+    `${categoryLabel} ${article.headline} ${article.summary}`
+  );
 
   // Build shareable URL safely without hardcoding hostnames.
   const shareUrl = useMemo(() => {
@@ -81,7 +95,6 @@ export function ArticleReader({
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Fallback for restricted clipboard environments.
       const temp = document.createElement('input');
       temp.value = shareUrl;
       document.body.appendChild(temp);
@@ -93,19 +106,33 @@ export function ArticleReader({
     }
   };
 
-  const publishedDateFormatted = new Date(article.publishedAt).toLocaleString('en-IN', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Kolkata',
-  });
+  // Format exact IST date only when publishedAt is a parseable timestamp.
+  const exactPublishedDate = useMemo(() => {
+    if (!article.publishedAt) return '';
+    const ts = Date.parse(article.publishedAt);
+    if (Number.isNaN(ts)) return '';
+    return new Intl.DateTimeFormat('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Kolkata',
+    }).format(new Date(ts));
+  }, [article.publishedAt]);
 
-  // Split body so the in-article ad unit rests cleanly mid-story.
-  const midPoint = Math.max(2, Math.floor(article.body.length / 2));
-  const firstHalf = article.body.slice(0, midPoint);
-  const secondHalf = article.body.slice(midPoint);
+  // Avoid duplicating summary text when body merely contains the single rewritten summary.
+  const bodyParagraphs = useMemo(() => {
+    const normalizedSummary = article.summary.trim();
+    return article.body
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0 && p !== normalizedSummary);
+  }, [article.body, article.summary]);
+
+  const showMidArticleAd = bodyParagraphs.length >= 3;
+  const midPoint = Math.max(2, Math.floor(bodyParagraphs.length / 2));
+  const firstHalf = showMidArticleAd ? bodyParagraphs.slice(0, midPoint) : bodyParagraphs;
+  const secondHalf = showMidArticleAd ? bodyParagraphs.slice(midPoint) : [];
 
   return (
     <div
@@ -120,10 +147,10 @@ export function ArticleReader({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-2 text-sm font-medium text-[#2c2b28] dark:text-[#e5e3dc] hover:text-[#b91c1c] dark:hover:text-[#f87171] transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#2c2b28] dark:text-[#e5e3dc] hover:text-[#b91c1c] dark:hover:text-[#fb923c] transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Front Page</span>
+            <span>{article.isJob ? 'Back to Jobs' : 'Back to Front Page'}</span>
           </button>
 
           <button
@@ -148,7 +175,7 @@ export function ArticleReader({
         {/* Reading Progress Bar */}
         <div
           aria-hidden="true"
-          className="absolute bottom-0 left-0 h-[2px] bg-[#b91c1c] dark:bg-[#f87171] transition-transform duration-150 origin-left"
+          className="absolute bottom-0 left-0 h-[2px] bg-[#b91c1c] dark:bg-[#fb923c] transition-transform duration-150 origin-left"
           style={{ width: '100%', transform: `scaleX(${readProgress / 100})` }}
         />
       </div>
@@ -160,53 +187,66 @@ export function ArticleReader({
         className="flex-1 overflow-y-auto"
       >
         <article className="max-w-[760px] mx-auto px-4 sm:px-6 py-8 sm:py-12">
-          {/* Category, Desk Badge & Dateline */}
+          {/* Category, Desk Badge & Publish Info */}
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium mb-3.5">
-            {article.isTopStory && (
+            {article.isTopStory && !article.isJob && (
               <span className="inline-flex items-center rounded-sm bg-gradient-to-r from-[#dc2626] to-[#ea580c] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white whitespace-nowrap">
                 Top News
               </span>
             )}
             <span className="inline-flex items-center rounded-sm border border-[#e0dcd2] dark:border-[#34322d] bg-[#f5f4ef] dark:bg-[#191815] px-2 py-0.5 text-[11px] font-bold text-[#b91c1c] dark:text-[#fb923c]">
-              {article.category === 'WB' ? 'West Bengal' : article.category}
+              {categoryLabel}
             </span>
-            {article.region && (
+            {article.region && article.region !== categoryLabel && (
               <span className="text-[#4f4d47] dark:text-[#c7c4bc] font-medium">
                 {article.region}
               </span>
             )}
-            <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
-              ·
-            </span>
-            <span className="text-[#5a5853] dark:text-[#a8a59e]">{article.location}</span>
-            <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
-              ·
-            </span>
-            <span className="text-[#5a5853] dark:text-[#a8a59e] tabular-nums">
-              {article.readingTimeMinutes} min read
-            </span>
+            {article.location && article.location !== categoryLabel && article.location !== article.region && (
+              <>
+                <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+                  ·
+                </span>
+                <span className="text-[#5a5853] dark:text-[#a8a59e]">{article.location}</span>
+              </>
+            )}
+            {article.readingTimeMinutes > 0 && (
+              <>
+                <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+                  ·
+                </span>
+                <span className="text-[#5a5853] dark:text-[#a8a59e] tabular-nums">
+                  {article.readingTimeMinutes} min read
+                </span>
+              </>
+            )}
           </div>
 
           <h1
             id="reader-headline"
-            className="font-serif text-[clamp(2rem,4vw,3rem)] font-bold leading-[1.14] tracking-tight text-[#141413] dark:text-[#f5f4f0] [text-wrap:balance]"
+            className="font-serif text-[clamp(1.85rem,3.8vw,2.85rem)] font-bold leading-[1.16] tracking-tight text-[#141413] dark:text-[#f5f4f0] [text-wrap:balance]"
           >
             {article.headline}
           </h1>
 
-          <p className="mt-4 text-lg leading-relaxed text-[#474540] dark:text-[#c7c4bc]">
-            {article.summary}
-          </p>
-
-          {/* Byline & Share Row */}
+          {/* Byline / Publish Time & Share Row */}
           <div className="mt-6 py-4 border-y border-[#e4e1d9] dark:border-[#2a2925] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-sm">
               <p className="font-semibold text-[#141413] dark:text-[#f2f1ed]">
-                By {article.author}
+                {isExternalFeedItem
+                  ? sourceHost
+                    ? `Source: ${sourceHost}`
+                    : 'QuickNews IN Summary'
+                  : `By ${article.author}`}
               </p>
-              <p className="text-xs text-[#5a5853] dark:text-[#a8a59e] mt-0.5 tabular-nums">
-                Published {publishedDateFormatted} IST · {formatRelativeTime(article.publishedAt)}
-              </p>
+              {(exactPublishedDate || publishedLabel) && (
+                <p className="text-xs text-[#5a5853] dark:text-[#a8a59e] mt-0.5 tabular-nums">
+                  Published {exactPublishedDate ? `${exactPublishedDate} IST` : publishedLabel}
+                  {exactPublishedDate && publishedLabel && publishedLabel !== exactPublishedDate
+                    ? ` · ${publishedLabel}`
+                    : ''}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -253,6 +293,7 @@ export function ArticleReader({
           <figure className="my-8">
             <ArticleMedia
               src={article.imageUrl}
+              fallbackSrc={fallbackImage}
               alt={article.headline}
               variant={article.graphicVariant}
               label={article.graphicLabel}
@@ -266,16 +307,25 @@ export function ArticleReader({
             )}
           </figure>
 
+          {/* Full Rewritten Summary */}
+          {article.summary && (
+            <div className="my-6 text-[18px] leading-[1.78] text-[#22211e] dark:text-[#eae8e1]">
+              <p className={bodyParagraphs.length === 0 ? 'editorial-dropcap' : ''}>
+                {article.summary}
+              </p>
+            </div>
+          )}
+
           {/* 3–4 Bullet-Point Key Highlights */}
           {article.highlights.length > 0 && (
             <section
               aria-label="Key highlights"
               className="my-8 p-5 sm:p-6 bg-[#f5f4ef] dark:bg-[#171614] border border-[#e4e1d9] dark:border-[#2a2925]"
             >
-              <h2 className="text-xs font-semibold tracking-wider uppercase text-[#b91c1c] dark:text-[#f87171] mb-3.5">
-                Key Highlights
+              <h2 className="text-xs font-semibold tracking-wider uppercase text-[#b91c1c] dark:text-[#fb923c] mb-3.5">
+                {article.isJob ? 'Recruitment Details' : 'Key Highlights'}
               </h2>
-              <ul className="space-y-2.5 text-[15px] leading-relaxed text-[#22211e] dark:text-[#e6e4dd] list-disc pl-5 marker:text-[#b91c1c] dark:marker:text-[#f87171]">
+              <ul className="space-y-2.5 text-[15px] leading-relaxed text-[#22211e] dark:text-[#e6e4dd] list-disc pl-5 marker:text-[#b91c1c] dark:marker:text-[#fb923c]">
                 {article.highlights.map((point, index) => (
                   <li key={index}>{point}</li>
                 ))}
@@ -283,21 +333,25 @@ export function ArticleReader({
             </section>
           )}
 
-          {/* First Half of Article Body */}
-          <div className="space-y-5 text-[17px] leading-[1.82] text-[#242320] dark:text-[#e2e0d8]">
-            {firstHalf.map((paragraph, index) => (
-              <p key={index} className={index === 0 ? 'editorial-dropcap' : ''}>
-                {paragraph}
-              </p>
-            ))}
-          </div>
+          {/* Additional Article Body Paragraphs */}
+          {firstHalf.length > 0 && (
+            <div className="space-y-5 text-[17px] leading-[1.82] text-[#242320] dark:text-[#e2e0d8]">
+              {firstHalf.map((paragraph, index) => (
+                <p key={index} className={index === 0 && !article.summary ? 'editorial-dropcap' : ''}>
+                  {paragraph}
+                </p>
+              ))}
+            </div>
+          )}
 
-          {/* In-Article AdSense-Ready Slot */}
-          <AdSlot
-            variant="in-article"
-            slotId="in-article-mid-body"
-            className="my-10"
-          />
+          {/* In-Article AdSense-Ready Slot for full multi-paragraph articles */}
+          {showMidArticleAd && (
+            <AdSlot
+              variant="in-article"
+              slotId="in-article-mid-body"
+              className="my-10"
+            />
+          )}
 
           {/* Remainder of Article Body */}
           {secondHalf.length > 0 && (
@@ -308,6 +362,29 @@ export function ArticleReader({
             </div>
           )}
 
+          {/* Small Secondary Action to Read Full Original Source */}
+          {safeExternalUrl && (
+            <div className="mt-9 pt-6 border-t border-[#e4e1d9] dark:border-[#2a2925] flex flex-wrap items-center justify-between gap-4">
+              <p className="text-xs text-[#696660] dark:text-[#98958d]">
+                {article.isJob
+                  ? 'Verify official eligibility, dates, and fees on the original announcement.'
+                  : sourceHost
+                    ? `Summary prepared from original reporting at ${sourceHost}.`
+                    : 'Summary prepared from the original published report.'}
+              </p>
+
+              <a
+                href={safeExternalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-sm border border-[#d0ccc2] dark:border-[#3b3933] bg-[#f5f4ef] dark:bg-[#1a1916] text-[#1f1e1c] dark:text-[#e5e3dc] hover:border-[#dc2626] hover:text-[#b91c1c] dark:hover:border-[#fb923c] dark:hover:text-[#fb923c] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+              >
+                <span>Read Full Original Source &rarr;</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
+
           {/* Related Stories */}
           {relatedArticles.length > 0 && (
             <section className="mt-14 pt-8 border-t border-[#e4e1d9] dark:border-[#2a2925]">
@@ -315,24 +392,31 @@ export function ArticleReader({
                 More From QuickNews IN
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {relatedArticles.slice(0, 2).map((related) => (
-                  <button
-                    key={related.id}
-                    type="button"
-                    onClick={() => onSelectArticle(related)}
-                    className="group text-left cursor-pointer border-b border-[#e4e1d9] dark:border-[#2a2925] pb-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b91c1c]"
-                  >
-                    <span className="text-xs font-semibold text-[#b91c1c] dark:text-[#f87171]">
-                      {related.category}
-                    </span>
-                    <h3 className="mt-1 font-serif text-lg font-bold leading-snug text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#f87171] transition-colors">
-                      {related.headline}
-                    </h3>
-                    <p className="mt-1.5 text-xs text-[#5a5853] dark:text-[#a8a59e]">
-                      {formatRelativeTime(related.publishedAt)} · {related.readingTimeMinutes} min read
-                    </p>
-                  </button>
-                ))}
+                {relatedArticles.slice(0, 2).map((related) => {
+                  const relatedDate = formatPubDate(related.publishedAt);
+                  return (
+                    <button
+                      key={related.id}
+                      type="button"
+                      onClick={() => onSelectArticle(related)}
+                      className="group text-left cursor-pointer border-b border-[#e4e1d9] dark:border-[#2a2925] pb-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b91c1c]"
+                    >
+                      <span className="text-xs font-semibold text-[#b91c1c] dark:text-[#fb923c]">
+                        {related.displayCategory ?? related.category}
+                      </span>
+                      <h3 className="mt-1 font-serif text-lg font-bold leading-snug text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors">
+                        {related.headline}
+                      </h3>
+                      {(relatedDate || related.readingTimeMinutes > 0) && (
+                        <p className="mt-1.5 text-xs text-[#5a5853] dark:text-[#a8a59e]">
+                          {relatedDate}
+                          {relatedDate && related.readingTimeMinutes > 0 ? ' · ' : ''}
+                          {related.readingTimeMinutes > 0 ? `${related.readingTimeMinutes} min read` : ''}
+                        </p>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </section>
           )}

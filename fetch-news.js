@@ -10,11 +10,15 @@
  * Output written via HTTP PUT to:
  *   ${FIREBASE_DATABASE_URL}/quicknews.json?auth=${FIREBASE_DATABASE_SECRET}
  *
+ * Optional environment variable:
+ *   - SITE_URL                 Public site origin (e.g. https://quicknews-in.vercel.app)
+ *                              to turn category fallback paths into absolute HTTPS URLs.
+ *
  * Payload shape:
  *   {
- *     topNews:  Array<{ id, headline, shortSummary, category, link, pubDate }>,
- *     wb:       Array<{ id, headline, shortSummary, category, link, pubDate }>,
- *     jobs:     Array<{ id, headline, shortSummary, category, link, pubDate }>,
+ *     topNews:  Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
+ *     wb:       Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
+ *     jobs:     Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
  *     updatedAt: string (ISO 8601)
  *   }
  */
@@ -25,6 +29,7 @@ import { GoogleGenAI } from '@google/genai';
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const FIREBASE_DATABASE_URL = (process.env.FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '');
 const FIREBASE_DATABASE_SECRET = (process.env.FIREBASE_DATABASE_SECRET || '').trim();
+const SITE_URL = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
 
 const MAX_ITEMS_PER_SECTION = 8;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -34,7 +39,7 @@ const FEED_SOURCES = {
   topNews: {
     label: 'Top News',
     urls: [
-      'https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en',
+      'https://news.google.com/rss/search?q=India+top+news+when:1d&hl=en-IN&gl=IN&ceid=IN:en',
       'https://timesofindia.indiatimes.com/rssfeedstopstories.cms',
     ],
   },
@@ -54,6 +59,63 @@ const FEED_SOURCES = {
   },
 };
 
+function withSiteUrl(relativePath) {
+  return SITE_URL ? `${SITE_URL}${relativePath}` : relativePath;
+}
+
+const CATEGORY_FALLBACK_IMAGES = {
+  'top news': withSiteUrl('/images/top-news.jpg'),
+  india: withSiteUrl('/images/top-news.jpg'),
+  politics: withSiteUrl('/images/top-news.jpg'),
+  wb: withSiteUrl('/images/wb.jpg'),
+  'west bengal': withSiteUrl('/images/wb.jpg'),
+  'north bengal': withSiteUrl('/images/wb-north.jpg'),
+  jobs: withSiteUrl('/images/jobs.jpg'),
+  tech: withSiteUrl('/images/tech.jpg'),
+  technology: withSiteUrl('/images/tech.jpg'),
+  sports: withSiteUrl('/images/sports.jpg'),
+  cricket: withSiteUrl('/images/sports.jpg'),
+  business: withSiteUrl('/images/business.jpg'),
+  economy: withSiteUrl('/images/business.jpg'),
+  entertainment: withSiteUrl('/images/entertainment.jpg'),
+};
+
+function getFallbackImageUrl(sectionKey, category, headline = '', summary = '') {
+  const text = `${category || ''} ${headline} ${summary}`.toLowerCase();
+
+  if (sectionKey === 'jobs') return CATEGORY_FALLBACK_IMAGES.jobs;
+  if (sectionKey === 'wb' || text.includes('west bengal') || text.includes('kolkata')) {
+    if (
+      text.includes('north bengal') ||
+      text.includes('siliguri') ||
+      text.includes('darjeeling') ||
+      text.includes('jalpaiguri') ||
+      text.includes('malda')
+    ) {
+      return CATEGORY_FALLBACK_IMAGES['north bengal'];
+    }
+    return CATEGORY_FALLBACK_IMAGES.wb;
+  }
+
+  const catLower = (category || '').toLowerCase();
+  if (catLower.includes('tech') || catLower.includes('ai') || catLower.includes('isro')) {
+    return CATEGORY_FALLBACK_IMAGES.tech;
+  }
+  if (catLower.includes('sport') || catLower.includes('cricket') || catLower.includes('ipl')) {
+    return CATEGORY_FALLBACK_IMAGES.sports;
+  }
+  if (catLower.includes('business') || catLower.includes('market') || catLower.includes('econom')) {
+    return CATEGORY_FALLBACK_IMAGES.business;
+  }
+  if (catLower.includes('entertain') || catLower.includes('cinema') || catLower.includes('bollywood')) {
+    return CATEGORY_FALLBACK_IMAGES.entertainment;
+  }
+  if (catLower.includes('job') || catLower.includes('recruit')) {
+    return CATEGORY_FALLBACK_IMAGES.jobs;
+  }
+  return CATEGORY_FALLBACK_IMAGES['top news'];
+}
+
 const RESPONSE_SCHEMA = {
   type: 'array',
   items: {
@@ -69,7 +131,7 @@ const RESPONSE_SCHEMA = {
       },
       shortSummary: {
         type: 'string',
-        description: 'Original 1-2 sentence English summary without copying source phrasing verbatim.',
+        description: 'Original 2-3 sentence English summary without copying source phrasing verbatim.',
       },
       category: {
         type: 'string',
@@ -122,6 +184,84 @@ function extractAtomLink(block) {
   return stripHtml(extractTag(block, 'link'));
 }
 
+function getAttr(tag, attrName) {
+  const regex = new RegExp(`\\b${attrName}\\s*=\\s*["']([^"']+)["']`, 'i');
+  const match = tag.match(regex);
+  return match ? decodeXmlEntities(match[1]).trim() : '';
+}
+
+function sanitizeImageUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const url = decodeXmlEntities(raw).trim();
+  if (!/^https?:\/\//i.test(url)) return '';
+  const lower = url.toLowerCase();
+  // Filter out tracking pixels, favicons, data URIs, and tiny SVG icons.
+  if (
+    lower.includes('1x1') ||
+    lower.includes('pixel.') ||
+    lower.includes('/pixel') ||
+    lower.includes('spacer') ||
+    lower.includes('favicon') ||
+    lower.includes('doubleclick') ||
+    lower.endsWith('.svg')
+  ) {
+    return '';
+  }
+  return url;
+}
+
+function extractImageUrl(block, rawDescHtml) {
+  // 1. <media:content ... url="..."> (prefer widest image if multiple exist)
+  const mediaContents = [...block.matchAll(/<media:content\b[^>]*>/gi)].map((m) => m[0]);
+  let bestMediaUrl = '';
+  let bestWidth = -1;
+  for (const tag of mediaContents) {
+    const medium = getAttr(tag, 'medium').toLowerCase();
+    const type = getAttr(tag, 'type').toLowerCase();
+    const url = sanitizeImageUrl(getAttr(tag, 'url'));
+    if (!url) continue;
+    if (medium && medium !== 'image') continue;
+    if (type && !type.startsWith('image/')) continue;
+    const width = Number.parseInt(getAttr(tag, 'width'), 10) || 0;
+    if (width >= bestWidth) {
+      bestWidth = width;
+      bestMediaUrl = url;
+    }
+  }
+  if (bestMediaUrl) return bestMediaUrl;
+
+  // 2. <media:thumbnail ... url="...">
+  const mediaThumbs = [...block.matchAll(/<media:thumbnail\b[^>]*>/gi)].map((m) => m[0]);
+  for (const tag of mediaThumbs) {
+    const url = sanitizeImageUrl(getAttr(tag, 'url'));
+    if (url) return url;
+  }
+
+  // 3. <enclosure ... url="..." type="image/...">
+  const enclosures = [...block.matchAll(/<enclosure\b[^>]*>/gi)].map((m) => m[0]);
+  for (const tag of enclosures) {
+    const type = getAttr(tag, 'type').toLowerCase();
+    const url = sanitizeImageUrl(getAttr(tag, 'url'));
+    if (!url) continue;
+    const looksLikeImage =
+      type.startsWith('image/') || /\.(jpe?g|png|webp|avif|gif)(\?|$)/i.test(url);
+    if (looksLikeImage) return url;
+  }
+
+  // 4. <img ... src="..."> inside <description>, <content:encoded>, or <summary>
+  const decodedDesc = decodeXmlEntities(rawDescHtml || '');
+  const imgTags = [...decodedDesc.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+  for (const tag of imgTags) {
+    const w = Number.parseInt(getAttr(tag, 'width'), 10);
+    const h = Number.parseInt(getAttr(tag, 'height'), 10);
+    if ((w > 0 && w <= 4) || (h > 0 && h <= 4)) continue;
+    const src = sanitizeImageUrl(getAttr(tag, 'src') || getAttr(tag, 'data-src'));
+    if (src) return src;
+  }
+
+  return '';
+}
+
 function parseRssXml(xml) {
   const items = [];
   const itemBlocks = [
@@ -137,7 +277,11 @@ function parseRssXml(xml) {
       extractTag(block, 'description') ||
       extractTag(block, 'summary') ||
       extractTag(block, 'content:encoded');
-    const description = stripHtml(rawDesc).slice(0, 450);
+    const description = stripHtml(rawDesc).slice(0, 500);
+    const imageUrl = extractImageUrl(
+      block,
+      `${rawDesc}\n${extractTag(block, 'content:encoded')}`
+    );
     const rawDate =
       extractTag(block, 'pubDate') ||
       extractTag(block, 'published') ||
@@ -148,7 +292,7 @@ function parseRssXml(xml) {
       : new Date(parsedTime).toISOString();
 
     if (!title || !link || !/^https?:\/\//i.test(link)) continue;
-    items.push({ title, link, description, pubDate });
+    items.push({ title, link, description, pubDate, imageUrl });
   }
 
   return items;
@@ -220,10 +364,10 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
 
   const systemInstruction =
     sectionKey === 'jobs'
-      ? 'You are the Jobs & Recruitment editor for QuickNews IN. Rewrite each recruitment alert into clean, original, factual English JSON. Mention the recruiting organization, role, or exam clearly when present. Do not invent dates, fees, or URLs. Keep headlines crisp and under 105 characters, and shortSummary to 1-2 factual sentences.'
+      ? 'You are the Jobs & Recruitment editor for QuickNews IN. Rewrite each recruitment alert into clean, original, factual English JSON. Mention the recruiting organization, role, or exam clearly when present. Do not invent dates, fees, or URLs. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 factual sentences.'
       : sectionKey === 'wb'
-        ? 'You are the West Bengal desk editor for QuickNews IN. Rewrite each RSS headline and snippet into clean, original, neutral English journalism. Do not copy publisher branding or suffix tags like "- The Hindu". Keep headlines crisp and under 105 characters, and shortSummary to 1-2 concise factual sentences.'
-        : 'You are the Top News editor for QuickNews IN. Rewrite each Indian news item into clean, original, neutral English journalism. Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 1-2 concise factual sentences.';
+        ? 'You are the West Bengal desk editor for QuickNews IN. Rewrite each RSS headline and snippet into clean, original, neutral English journalism. Do not copy publisher branding or suffix tags like "- The Hindu". Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
+        : 'You are the Top News editor for QuickNews IN. Rewrite each Indian news item into clean, original, neutral English journalism focused on India. Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.';
 
   const maxAttempts = 3;
   let lastError;
@@ -277,6 +421,9 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
           typeof aiEntry?.category === 'string' && aiEntry.category.trim().length > 1
             ? aiEntry.category.trim()
             : defaultCategory;
+        const imageUrl =
+          original.imageUrl ||
+          getFallbackImageUrl(sectionKey, category, headline, shortSummary);
 
         return {
           id: makeItemId(sectionKey, original.link, index),
@@ -285,6 +432,7 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
           category,
           link: original.link,
           pubDate: original.pubDate,
+          imageUrl,
         };
       });
     } catch (error) {

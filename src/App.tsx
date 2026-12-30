@@ -15,6 +15,9 @@ import {
   fetchLiveScores,
   fetchQuickNewsFeed,
   formatPubDate,
+  formatShortDate,
+  getSourceHost,
+  sanitizeHttpUrl,
 } from './lib/firebaseRtdb';
 import {
   Article,
@@ -118,7 +121,7 @@ export default function App() {
         if (storySlug) {
           const allItems = [...feed.topNews, ...feed.wb];
           const match = allItems.find((a) => a.slug === storySlug);
-          if (match && !match.externalLink) {
+          if (match) {
             setSelectedArticle(match);
           }
         }
@@ -258,11 +261,48 @@ export default function App() {
     setDrafts((prev) => prev.filter((d) => d.id !== draftId));
   };
 
+  const handleSelectJob = (job: JobListing) => {
+    const safeUrl = sanitizeHttpUrl(job.applyUrl);
+    const highlights: string[] = [];
+    if (job.organization) highlights.push(`Organization: ${job.organization}`);
+    if (job.department) highlights.push(`Department: ${job.department}`);
+    if (job.location) highlights.push(`Location: ${job.location}`);
+    if (job.qualification) highlights.push(`Eligibility: ${job.qualification}`);
+    if (job.vacancies) highlights.push(`Vacancies: ${job.vacancies}`);
+    if (job.salaryRange) highlights.push(`Compensation: ${job.salaryRange}`);
+    if (job.lastDate) highlights.push(`Last Date: ${formatShortDate(job.lastDate)}`);
+
+    setSelectedArticle({
+      id: job.id,
+      slug: job.id,
+      headline: job.title,
+      summary: job.summary,
+      category: 'India',
+      displayCategory: job.rawCategory || job.category,
+      externalLink: safeUrl,
+      author: getSourceHost(safeUrl) ?? 'QuickNews IN Jobs Desk',
+      location: job.location || 'India',
+      publishedAt: job.postedAt,
+      readingTimeMinutes: 0,
+      imageUrl: job.imageUrl,
+      graphicVariant: 'economy',
+      graphicLabel: job.rawCategory || job.category,
+      highlights,
+      body: job.summary ? [job.summary] : [],
+      isJob: true,
+      source: job.source,
+    });
+  };
+
   const renderSidebarHeadline = (story: Article, idx: number, compact = false) => {
     const label = story.displayCategory ?? story.category;
     const dateLabel = formatPubDate(story.publishedAt);
-    const inner = (
-      <>
+    return (
+      <button
+        type="button"
+        onClick={() => setSelectedArticle(story)}
+        className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+      >
         <span
           className={`font-serif font-bold text-[#dc2626] dark:text-[#fb923c] tabular-nums shrink-0 leading-snug ${
             compact ? 'text-base w-4' : 'text-lg w-5'
@@ -283,29 +323,6 @@ export default function App() {
             {dateLabel ? ` · ${dateLabel}` : ''}
           </p>
         </div>
-      </>
-    );
-
-    if (story.externalLink) {
-      return (
-        <a
-          href={story.externalLink}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
-        >
-          {inner}
-        </a>
-      );
-    }
-
-    return (
-      <button
-        type="button"
-        onClick={() => setSelectedArticle(story)}
-        className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
-      >
-        {inner}
       </button>
     );
   };
@@ -403,6 +420,7 @@ export default function App() {
                 jobs={jobs}
                 searchQuery={searchQuery}
                 onClearGlobalSearch={() => setSearchQuery('')}
+                onSelectJob={handleSelectJob}
                 onRefresh={() => loadFeed(false)}
                 isRefreshing={isRefreshing}
               />

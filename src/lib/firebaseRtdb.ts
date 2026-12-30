@@ -28,6 +28,7 @@ import {
   QuickNewsPayload,
   WBRegionFilter,
 } from '../types/news';
+import { getCategoryFallbackImage } from './categoryFallbackImages';
 
 export const QUICKNEWS_FEED_URL =
   'https://quicknews-in-default-rtdb.asia-southeast1.firebasedatabase.app/quicknews.json';
@@ -114,6 +115,16 @@ export function sanitizeHttpUrl(raw?: unknown): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function sanitizeImageUrl(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/images/') && !trimmed.startsWith('//') && !trimmed.includes('..')) {
+    return trimmed;
+  }
+  return sanitizeHttpUrl(trimmed);
 }
 
 export function getSourceHost(url?: string): string | null {
@@ -251,6 +262,9 @@ function normalizeFeedArticle(
   const id = (item.id ?? '').trim() || `${section}-${index}`;
   const publishedAt = (item.pubDate ?? '').trim();
   const wbRegion = section === 'wb' || category === 'WB' ? inferWbRegion(headline, summary) : undefined;
+  const imageUrl =
+    sanitizeImageUrl(item.imageUrl) ??
+    getCategoryFallbackImage(category, wbRegion, `${displayCategory} ${headline} ${summary}`);
 
   return {
     id,
@@ -264,6 +278,7 @@ function normalizeFeedArticle(
     location: wbRegion ?? (section === 'wb' ? 'West Bengal' : 'India'),
     publishedAt,
     readingTimeMinutes: 0,
+    imageUrl,
     graphicVariant: mapGraphicVariant(category),
     graphicLabel: displayCategory,
     highlights: [],
@@ -281,6 +296,9 @@ function normalizeFeedJob(item: QuickNewsFeedItem, index: number): JobListing {
   const rawCategory = (item.category ?? '').trim();
   const applyUrl = sanitizeHttpUrl(item.link) ?? '';
   const id = (item.id ?? '').trim() || `job-${index}`;
+  const imageUrl =
+    sanitizeImageUrl(item.imageUrl) ??
+    getCategoryFallbackImage('Jobs', undefined, `${rawCategory} ${title} ${summary}`);
 
   return {
     id,
@@ -290,6 +308,7 @@ function normalizeFeedJob(item: QuickNewsFeedItem, index: number): JobListing {
     postedAt: (item.pubDate ?? '').trim(),
     applyUrl,
     summary,
+    imageUrl,
     source: 'firebase',
   };
 }
