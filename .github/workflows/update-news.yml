@@ -21,12 +21,35 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Validate workflow configuration
+        env:
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_DATABASE_SECRET: ${{ secrets.FIREBASE_DATABASE_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$FIREBASE_DATABASE_URL" ]; then
+            echo "::warning::Secret FIREBASE_DATABASE_URL is missing. The script will check and skip Firebase upload safely."
+          else
+            echo "FIREBASE_DATABASE_URL is configured."
+          fi
+          if [ -z "$FIREBASE_DATABASE_SECRET" ]; then
+            echo "::warning::Secret FIREBASE_DATABASE_SECRET is missing. Unauthenticated Firebase writes will only succeed if RTDB rules allow it."
+          else
+            echo "FIREBASE_DATABASE_SECRET is configured."
+          fi
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::warning::Secret GEMINI_API_KEY is missing. RSS items will fall back to clean sanitized headlines and summaries."
+          else
+            echo "GEMINI_API_KEY is configured."
+          fi
 
       - name: Install dependencies
         run: |
@@ -41,4 +64,5 @@ jobs:
           FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
           FIREBASE_DATABASE_SECRET: ${{ secrets.FIREBASE_DATABASE_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SITE_URL: ${{ vars.SITE_URL }}
         run: node fetch-news.js

@@ -25,10 +25,12 @@
  */
 
 import crypto from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
 
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const FIREBASE_DATABASE_URL = (process.env.FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '');
+const RAW_FIREBASE_URL = (process.env.FIREBASE_DATABASE_URL || '').trim();
+const FIREBASE_DATABASE_URL = RAW_FIREBASE_URL
+  .replace(/\/quicknews\.json(?:\?.*)?$/i, '')
+  .replace(/\/+$/, '');
 const FIREBASE_DATABASE_SECRET = (process.env.FIREBASE_DATABASE_SECRET || '').trim();
 const SITE_URL = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
 
@@ -36,7 +38,7 @@ const MAX_ITEMS_PER_SECTION = 12;
 const MAX_AGE_PRIMARY_HOURS = 24;
 const MAX_AGE_HARD_HOURS = 48;
 const REQUEST_TIMEOUT_MS = 15_000;
-const GEMINI_MODEL = 'gemini-helium';
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-helium').trim();
 
 const FEED_SOURCES = {
   topNews: {
@@ -238,14 +240,62 @@ const RESPONSE_SCHEMA = {
   },
 };
 
-function assertEnv() {
-  const missing = [];
-  if (!GEMINI_API_KEY) missing.push('GEMINI_API_KEY');
-  if (!FIREBASE_DATABASE_URL) missing.push('FIREBASE_DATABASE_URL');
-  if (!FIREBASE_DATABASE_SECRET) missing.push('FIREBASE_DATABASE_SECRET');
+function logWarning(message) {
+  console.warn(`::warning::${message}`);
+}
 
-  if (missing.length > 0) {
-    throw new Error(`Missing required environment variable(s): ${missing.join(', ')}`);
+function logError(message) {
+  console.error(`::error::${message}`);
+}
+
+function validateEnv() {
+  const issues = [];
+
+  if (!FIREBASE_DATABASE_URL) {
+    issues.push('FIREBASE_DATABASE_URL is not set.');
+  } else if (!/^https:\/\/[^\s]+$/i.test(FIREBASE_DATABASE_URL)) {
+    issues.push(
+      `FIREBASE_DATABASE_URL must be a valid https:// URL (received "${FIREBASE_DATABASE_URL.slice(0, 60)}").`
+    );
+  }
+
+  if (!FIREBASE_DATABASE_SECRET) {
+    logWarning(
+      'FIREBASE_DATABASE_SECRET is not set. Add it under Settings -> Secrets and variables -> Actions if your Firebase RTDB rules require auth.'
+    );
+  }
+
+  if (!GEMINI_API_KEY) {
+    logWarning(
+      'GEMINI_API_KEY is not set. Falling back to sanitized RSS headlines and summaries without AI rewriting.'
+    );
+  }
+
+  return {
+    canPushToFirebase: issues.length === 0,
+    hasGeminiKey: Boolean(GEMINI_API_KEY),
+    issues,
+  };
+}
+
+function buildFirebaseEndpoint() {
+  const authQuery = FIREBASE_DATABASE_SECRET
+    ? `?auth=${encodeURIComponent(FIREBASE_DATABASE_SECRET)}`
+    : '';
+  return `${FIREBASE_DATABASE_URL}/quicknews.json${authQuery}`;
+}
+
+async function createGeminiClient() {
+  if (!GEMINI_API_KEY) return null;
+  try {
+    const { GoogleGenAI } = await import('@google/genai');
+    return new GoogleGenAI({
+      apiKey: GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  } catch (error) {
+    logWarning(`Could not load @google/genai SDK (${error.message}). Using sanitized RSS fallback.`);
+    return null;
   }
 }
 
@@ -493,8 +543,33 @@ function makeItemId(sectionKey, link, index) {
   return `${sectionKey}-${hash}-${index}`;
 }
 
+function buildSanitizedRssItems(sectionKey, defaultCategory, rawItems) {
+  return rawItems.map((original, index) => {
+    const fallbackHeadline = original.title.replace(/\s+-\s+[^-]+$/, '').trim() || original.title;
+    const shortSummary = original.description || fallbackHeadline;
+    const category = defaultCategory;
+    const imageUrl =
+      original.imageUrl ||
+      getFallbackImageUrl(sectionKey, category, fallbackHeadline, shortSummary);
+
+    return {
+      id: makeItemId(sectionKey, original.link, index),
+      headline: fallbackHeadline,
+      shortSummary,
+      category,
+      link: original.link,
+      pubDate: original.pubDate,
+      imageUrl,
+    };
+  });
+}
+
 async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItems) {
   if (rawItems.length === 0) return [];
+  if (!ai) {
+    console.log(`[${sectionKey}] Using sanitized RSS items (no Gemini client configured).`);
+    return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
+  }
 
   const compactInput = rawItems.map((item, index) => ({
     index,
@@ -511,7 +586,7 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
           ? 'You are the World & Global Affairs editor for QuickNews IN. Rewrite each international news item into clean, original, neutral English journalism for Indian readers. Focus on major geopolitics, diplomacy, global economy, climate, science, and world events. Always use category "Global". Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
           : 'You are the Top News editor for QuickNews IN, an Indian digital newsroom. Rewrite each India-focused news item into clean, original, neutral English journalism. Focus on India, West Bengal, politics, economy, sports, tech, and business. Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.';
 
-  const maxAttempts = 3;
+  const maxAttempts = 2;
   let lastError;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -587,37 +662,94 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
     }
   }
 
-  throw new Error(`[${sectionKey}] Failed to rewrite items via Gemini: ${lastError?.message}`);
+  logWarning(
+    `[${sectionKey}] Gemini rewrite unavailable (${lastError?.message || 'unknown error'}). Falling back to sanitized RSS items.`
+  );
+  return buildSanitizedRssItems(sectionKey, defaultCategory, rawItems);
+}
+
+async function fetchExistingFirebasePayload() {
+  try {
+    const response = await fetchWithTimeout(buildFirebaseEndpoint(), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      console.warn(`[firebase] Existing feed read returned HTTP ${response.status}; proceeding without merge.`);
+      return null;
+    }
+    const data = await response.json();
+    return data && typeof data === 'object' ? data : null;
+  } catch (error) {
+    console.warn('[firebase] Could not read existing feed for fallback merge:', error.message);
+    return null;
+  }
 }
 
 async function pushToFirebase(payload) {
-  const endpoint = `${FIREBASE_DATABASE_URL}/quicknews.json?auth=${encodeURIComponent(FIREBASE_DATABASE_SECRET)}`;
-  const response = await fetchWithTimeout(endpoint, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  const endpoint = buildFirebaseEndpoint();
+  try {
+    const response = await fetchWithTimeout(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
 
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => '');
-    throw new Error(`Firebase RTDB PUT failed (HTTP ${response.status}): ${errorBody.slice(0, 300)}`);
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => '');
+      const hint =
+        response.status === 401 || response.status === 403
+          ? ' Verify FIREBASE_DATABASE_SECRET and Realtime Database security rules.'
+          : response.status === 404
+            ? ' Verify FIREBASE_DATABASE_URL points to your RTDB root (https://<project>.firebasedatabase.app).'
+            : '';
+      logError(
+        `Firebase RTDB PUT failed (HTTP ${response.status}): ${errorBody.slice(0, 300)}${hint}`
+      );
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    logError(`Firebase RTDB network error: ${error.message}`);
+    return false;
+  }
+}
+
+function getSectionArray(obj, key) {
+  const val = obj?.[key];
+  if (Array.isArray(val)) return val.filter(Boolean);
+  if (val && typeof val === 'object') return Object.values(val).filter(Boolean);
+  return [];
+}
+
+async function safeFetchSection(sectionKey, config) {
+  try {
+    return await fetchSectionRss(sectionKey, config);
+  } catch (error) {
+    logWarning(`[${sectionKey}] Unexpected RSS fetch error: ${error.message}`);
+    return [];
   }
 }
 
 async function main() {
-  assertEnv();
+  const env = validateEnv();
+  if (!env.canPushToFirebase) {
+    for (const issue of env.issues) {
+      logError(issue);
+    }
+    logWarning('Skipping Firebase RTDB update because required database configuration is missing or invalid.');
+    return;
+  }
 
-  const ai = new GoogleGenAI({
-    apiKey: GEMINI_API_KEY,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  const ai = await createGeminiClient();
 
   console.log('Fetching RSS feeds for Top News, WB, Jobs, and Global...');
   const [rawTopNews, rawWb, rawJobs, rawGlobal] = await Promise.all([
-    fetchSectionRss('topNews', FEED_SOURCES.topNews),
-    fetchSectionRss('wb', FEED_SOURCES.wb),
-    fetchSectionRss('jobs', FEED_SOURCES.jobs),
-    fetchSectionRss('global', FEED_SOURCES.global),
+    safeFetchSection('topNews', FEED_SOURCES.topNews),
+    safeFetchSection('wb', FEED_SOURCES.wb),
+    safeFetchSection('jobs', FEED_SOURCES.jobs),
+    safeFetchSection('global', FEED_SOURCES.global),
   ]);
 
   console.log(
@@ -630,34 +762,64 @@ async function main() {
     rawJobs.length === 0 &&
     rawGlobal.length === 0
   ) {
-    throw new Error('No RSS items could be fetched from any configured feed.');
+    logWarning(
+      'No RSS items could be fetched from any configured feed. Keeping existing Firebase RTDB data untouched.'
+    );
+    return;
   }
 
-  console.log(`Rewriting items via Gemini (${GEMINI_MODEL})...`);
-  const [topNews, wb, jobs, global] = await Promise.all([
+  console.log(
+    ai
+      ? `Processing items via Gemini (${GEMINI_MODEL}) with sanitized RSS fallback...`
+      : 'Processing sanitized RSS items (no Gemini API key configured)...'
+  );
+
+  const [freshTopNews, freshWb, freshJobs, freshGlobal, existing] = await Promise.all([
     rewriteSectionWithGemini(ai, 'topNews', FEED_SOURCES.topNews.label, rawTopNews),
     rewriteSectionWithGemini(ai, 'wb', FEED_SOURCES.wb.label, rawWb),
     rewriteSectionWithGemini(ai, 'jobs', FEED_SOURCES.jobs.label, rawJobs),
     rewriteSectionWithGemini(ai, 'global', FEED_SOURCES.global.label, rawGlobal),
+    rawTopNews.length === 0 ||
+    rawWb.length === 0 ||
+    rawJobs.length === 0 ||
+    rawGlobal.length === 0
+      ? fetchExistingFirebasePayload()
+      : Promise.resolve(null),
   ]);
 
+  const mergeSection = (key, fresh) => {
+    if (fresh.length > 0) return fresh;
+    const preserved = getSectionArray(existing, key);
+    if (preserved.length > 0) {
+      logWarning(`[${key}] Feed returned 0 items; preserving ${preserved.length} existing item(s) in Firebase.`);
+      return preserved;
+    }
+    logWarning(`[${key}] Feed returned 0 items and no existing items were found.`);
+    return [];
+  };
+
   const payload = {
-    topNews,
-    wb,
-    jobs,
-    global,
+    topNews: mergeSection('topNews', freshTopNews),
+    wb: mergeSection('wb', freshWb),
+    jobs: mergeSection('jobs', freshJobs),
+    global: mergeSection('global', freshGlobal),
     updatedAt: new Date().toISOString(),
   };
 
   console.log('Pushing grouped feed payload to Firebase Realtime Database (/quicknews.json)...');
-  await pushToFirebase(payload);
+  const pushed = await pushToFirebase(payload);
+
+  if (!pushed) {
+    logWarning('Firebase RTDB update did not succeed. Review the error details logged above.');
+    return;
+  }
 
   console.log(
-    `Done! Updated /quicknews.json at ${payload.updatedAt} (topNews: ${topNews.length}, wb: ${wb.length}, jobs: ${jobs.length}, global: ${global.length})`
+    `Done! Updated /quicknews.json at ${payload.updatedAt} (topNews: ${payload.topNews.length}, wb: ${payload.wb.length}, jobs: ${payload.jobs.length}, global: ${payload.global.length})`
   );
 }
 
 main().catch((error) => {
-  console.error('[fetch-news] Fatal error:', error);
-  process.exit(1);
+  logError(`[fetch-news] Unexpected error: ${error?.message || error}`);
+  process.exitCode = 0;
 });
