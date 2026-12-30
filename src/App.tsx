@@ -72,6 +72,8 @@ export default function App() {
   const [feedError, setFeedError] = useState<string | null>(null);
 
   const [liveScores, setLiveScores] = useState<CricketMatch[]>([]);
+  const [scoresMode, setScoresMode] = useState<'firebase' | 'fallback'>('fallback');
+  const [scoresUpdatedAt, setScoresUpdatedAt] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<DraftArticle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -152,6 +154,8 @@ export default function App() {
       if (!isMountedRef.current) return;
       if (scoreResult.status === 'fulfilled') {
         setLiveScores(scoreResult.value.matches);
+        setScoresMode(scoreResult.value.mode);
+        setScoresUpdatedAt(scoreResult.value.updatedAt);
       }
       if (draftResult.status === 'fulfilled') {
         setDrafts(draftResult.value.drafts);
@@ -162,6 +166,18 @@ export default function App() {
       isMountedRef.current = false;
     };
   }, [loadFeed]);
+
+  const refreshScores = useCallback(async () => {
+    try {
+      const result = await fetchLiveScores();
+      if (!isMountedRef.current) return;
+      setLiveScores(result.matches);
+      setScoresMode(result.mode);
+      setScoresUpdatedAt(result.updatedAt);
+    } catch {
+      // Safe fallback handled inside fetchLiveScores.
+    }
+  }, []);
 
   // Deduplicated pool across Top News and WB for cross-category tabs.
   const allNewsArticles = useMemo(() => {
@@ -367,11 +383,13 @@ export default function App() {
         onToggleTheme={() => setIsDark((prev) => !prev)}
       />
 
-      {/* Sleek Compact Live Cricket & IPL Scores Horizontal Ticker */}
+      {/* Sleek Compact Cricket Scores Horizontal Ticker */}
       {!isLoading && liveScores.length > 0 && activeCategory !== 'Sports' && (
         <CricketScoreTicker
           matches={liveScores}
           variant="ticker"
+          mode={scoresMode}
+          updatedAt={scoresUpdatedAt}
           onOpenSports={() => {
             handleSelectCategory('Sports');
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -586,9 +604,19 @@ export default function App() {
             {/* Main 3-Column Grid + Desktop Sticky Sidebar */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-9">
               <section aria-label="Latest news" className="xl:col-span-9 min-w-0">
-                {/* Expanded Live Cricket & IPL Match Center inside Sports tab */}
+                {/* Expanded Cricket & IPL Match Center inside Sports tab */}
                 {activeCategory === 'Sports' && liveScores.length > 0 && (
-                  <CricketScoreTicker matches={liveScores} variant="board" />
+                  <CricketScoreTicker
+                    matches={liveScores}
+                    variant="board"
+                    mode={scoresMode}
+                    updatedAt={scoresUpdatedAt}
+                    onRefresh={() => {
+                      refreshScores();
+                      loadFeed(false);
+                    }}
+                    isRefreshing={isRefreshing}
+                  />
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-6 border-b-2 border-[#141413] dark:border-[#f2f1ed]">

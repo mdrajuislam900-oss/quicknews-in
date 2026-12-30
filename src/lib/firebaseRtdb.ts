@@ -30,8 +30,10 @@ import {
 } from '../types/news';
 import { getCategoryFallbackImage } from './categoryFallbackImages';
 
-export const QUICKNEWS_FEED_URL =
-  'https://quicknews-in-default-rtdb.asia-southeast1.firebasedatabase.app/quicknews.json';
+export const DEFAULT_RTDB_BASE_URL =
+  'https://quicknews-in-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+export const QUICKNEWS_FEED_URL = `${DEFAULT_RTDB_BASE_URL}/quicknews.json`;
 
 const LOCAL_PUBLISHED_KEY = 'bharat-pulse-published-articles-v1';
 const LOCAL_DRAFTS_KEY = 'bharat-pulse-drafts-v1';
@@ -600,9 +602,12 @@ export async function fetchJobs(): Promise<FetchJobsResult> {
   };
 }
 
+export const LIVE_SCORE_FRESH_MS = 3 * 60 * 60 * 1000; // 3 hours
+
 export interface FetchLiveScoresResult {
   matches: CricketMatch[];
   mode: 'firebase' | 'fallback';
+  updatedAt: string | null;
 }
 
 const STATUS_PRIORITY: Record<CricketMatch['status'], number> = {
@@ -612,37 +617,116 @@ const STATUS_PRIORITY: Record<CricketMatch['status'], number> = {
   UPCOMING: 3,
 };
 
+function getLiveScoresEndpoint(): string {
+  if (isFirebaseConfigured()) {
+    return buildRtdbUrl('live_scores');
+  }
+  return `${DEFAULT_RTDB_BASE_URL}/live_scores.json`;
+}
+
+function normalizeMatchStatus(raw: unknown): CricketMatch['status'] {
+  const upper = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (upper === 'LIVE' || upper === 'STUMPS' || upper === 'RESULT' || upper === 'UPCOMING') {
+    return upper;
+  }
+  return 'UPCOMING';
+}
+
+export function isMatchLiveFresh(
+  match: CricketMatch,
+  mode: 'firebase' | 'fallback' = match.source === 'firebase' ? 'firebase' : 'fallback'
+): boolean {
+  if (mode !== 'firebase' || match.source !== 'firebase') return false;
+  if (match.status !== 'LIVE') return false;
+  if (!match.updatedAt) return false;
+  const ts = Date.parse(match.updatedAt);
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts <= LIVE_SCORE_FRESH_MS;
+}
+
 /**
- * Fetches live cricket & IPL scores from Firebase Realtime Database `/live_scores`.
- * Falls back gracefully to clean sample fixtures during off-season or local previews.
+ * Fetches live cricket & IPL scores from Firebase Realtime Database `/live_scores.json`.
+ * Falls back gracefully to honest upcoming/no-live-feed preview entries when unavailable or empty.
  */
 export async function fetchLiveScores(): Promise<FetchLiveScoresResult> {
-  if (isFirebaseConfigured()) {
-    try {
-      const response = await fetch(buildRtdbUrl('live_scores'), {
-        headers: { Accept: 'application/json' },
-      });
-      if (!response.ok) {
-        throw new Error(`Firebase RTDB /live_scores responded with HTTP ${response.status}`);
-      }
-      const data = (await response.json()) as Record<string, CricketMatch> | null;
-      if (data && typeof data === 'object') {
-        const list = Object.entries(data)
-          .filter(([, value]) => value && typeof value === 'object' && value.teamA && value.teamB)
-          .map(([key, value]) => ({
-            ...value,
-            id: value.id || key,
-            source: 'firebase' as const,
-          }))
-          .sort((a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status]);
-
-        if (list.length > 0) {
-          return { matches: list, mode: 'firebase' };
-        }
-      }
-    } catch (err) {
-      console.warn('[QuickNews IN] Falling back to sample cricket scores:', err);
+  try {
+    const response = await fetch(getLiveScoresEndpoint(), {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      throw new Error(`Firebase RTDB /live_scores responded with HTTP ${response.status}`);
     }
+    const data = (await response.json()) as
+      | Record<string, unknown>
+      | Array<unknown>
+      | null;
+
+    if (data && typeof data === 'object') {
+      const rootUpdatedAt =
+        !Array.isArray(data) && typeof data.updatedAt === 'string' && data.updatedAt.trim()
+          ? data.updatedAt.trim()
+          : null;
+
+      const rawContainer =
+        !Array.isArray(data) && data.matches && typeof data.matches === 'object'
+          ? (data.matches as Record<string, unknown> | Array<unknown>)
+          : data;
+
+      const entries: Array<[string, CricketMatch]> = Array.isArray(rawContainer)
+        ? rawContainer.map((val, idx) => [String(idx), val as CricketMatch])
+        : Object.entries(rawContainer as Record<string, CricketMatch>);
+
+      const list: CricketMatch[] = entries
+        .filter(
+          ([, value]) =>
+            Boolean(
+              value &&
+                typeof value === 'object' &&
+                value.teamA &&
+                typeof value.teamA === 'object' &&
+                value.teamB &&
+                typeof value.teamB === 'object'
+            )
+        )
+        .map(([key, value]) => {
+          const matchUpdatedAt =
+            typeof value.updatedAt === 'string' && value.updatedAt.trim()
+              ? value.updatedAt.trim()
+              : rootUpdatedAt ?? undefined;
+          return {
+            ...value,
+            id: typeof value.id === 'string' && value.id.trim() ? value.id.trim() : key,
+            status: normalizeMatchStatus(value.status),
+            series: typeof value.series === 'string' ? value.series : 'Cricket',
+            summary: typeof value.summary === 'string' ? value.summary : '',
+            updatedAt: matchUpdatedAt,
+            source: 'firebase' as const,
+          };
+        })
+        .sort((a, b) => {
+          const freshA = isMatchLiveFresh(a, 'firebase') ? 0 : 1;
+          const freshB = isMatchLiveFresh(b, 'firebase') ? 0 : 1;
+          if (freshA !== freshB) return freshA - freshB;
+          return STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
+        });
+
+      if (list.length > 0) {
+        let latestUpdatedAt: string | null = rootUpdatedAt;
+        let latestMs = latestUpdatedAt ? Date.parse(latestUpdatedAt) : -1;
+        for (const m of list) {
+          if (!m.updatedAt) continue;
+          const ms = Date.parse(m.updatedAt);
+          if (!Number.isNaN(ms) && ms > latestMs) {
+            latestMs = ms;
+            latestUpdatedAt = m.updatedAt;
+          }
+        }
+        return { matches: list, mode: 'firebase', updatedAt: latestUpdatedAt };
+      }
+    }
+  } catch (err) {
+    console.warn('[QuickNews IN] Using fallback cricket schedule:', err);
   }
 
   return {
@@ -650,6 +734,7 @@ export async function fetchLiveScores(): Promise<FetchLiveScoresResult> {
       (a, b) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status]
     ),
     mode: 'fallback',
+    updatedAt: null,
   };
 }
 
