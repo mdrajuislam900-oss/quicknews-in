@@ -120,10 +120,11 @@ export function Header({
         aria-label="News categories"
         className="border-t border-[#e4e1d9] dark:border-[#2a2925] overflow-x-auto no-scrollbar bg-[#fcfcfa] dark:bg-[#0f0f0e]"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center lg:justify-center gap-5 sm:gap-6 h-11">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center lg:justify-center gap-4 sm:gap-5 lg:gap-6 h-11">
           {CATEGORIES.map((category) => {
             const isActive = activeCategory === category;
-            const isPriorityDesk = category === 'WB' || category === 'Jobs';
+            const isPriorityDesk =
+              category === 'WB' || category === 'Jobs' || category === 'Global';
             return (
               <button
                 key={category}

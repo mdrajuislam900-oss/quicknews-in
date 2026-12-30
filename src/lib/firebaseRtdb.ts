@@ -168,9 +168,16 @@ function createSlug(text: string, fallback: string): string {
   return slug || fallback;
 }
 
-function mapArticleCategory(rawCategory: string | undefined, section: 'topNews' | 'wb'): ArticleCategory {
+function mapArticleCategory(
+  rawCategory: string | undefined,
+  section: 'topNews' | 'wb' | 'global'
+): ArticleCategory {
   if (section === 'wb') return 'WB';
+  if (section === 'global') return 'Global';
   const normalized = (rawCategory ?? '').trim().toLowerCase();
+  if (normalized.includes('global') || normalized.includes('world') || normalized.includes('internat')) {
+    return 'Global';
+  }
   if (normalized.includes('wb') || normalized.includes('west bengal') || normalized.includes('kolkata') || normalized.includes('bengal')) {
     return 'WB';
   }
@@ -202,6 +209,7 @@ function mapGraphicVariant(category: ArticleCategory): GraphicVariant {
       return 'economy';
     case 'Entertainment':
       return 'culture';
+    case 'Global':
     case 'WB':
     case 'India':
     case 'Politics':
@@ -236,28 +244,100 @@ function mapJobCategory(rawCategory: string | undefined, headline: string, summa
   return 'Govt/PSU';
 }
 
-function sortItemsByDate<T extends { publishedAt?: string; postedAt?: string }>(items: T[]): T[] {
-  return [...items].sort((a, b) => {
-    const rawA = a.publishedAt ?? a.postedAt ?? '';
-    const rawB = b.publishedAt ?? b.postedAt ?? '';
-    const timeA = Date.parse(rawA);
-    const timeB = Date.parse(rawB);
-    const validA = Number.isNaN(timeA) ? 0 : timeA;
-    const validB = Number.isNaN(timeB) ? 0 : timeB;
-    return validB - validA;
-  });
+const INDIA_WB_PRIORITY_TERMS = [
+  'india', 'indian', 'bharat', 'west bengal', 'bengal', 'wb', 'kolkata', 'calcutta',
+  'malda', 'siliguri', 'howrah', 'darjeeling', 'jalpaiguri', 'asansol', 'durgapur',
+  'delhi', 'new delhi', 'mumbai', 'bengaluru', 'bangalore', 'chennai', 'hyderabad',
+  'pune', 'ahmedabad', 'jaipur', 'lucknow', 'patna', 'guwahati', 'kerala',
+  'maharashtra', 'tamil nadu', 'karnataka', 'odisha', 'assam', 'bihar', 'gujarat',
+  'modi', 'parliament', 'lok sabha', 'rajya sabha', 'bjp', 'congress', 'tmc',
+  'trinamool', 'mamata', 'amit shah', 'rbi', 'sebi', 'sensex', 'nifty', 'rupee',
+  'crore', 'lakh', 'isro', 'upsc', 'ssc', 'wbpsc', 'wbsedcl', 'rrb', 'ibps', 'neet',
+  'jee', 'bcci', 'ipl', 'team india', 'mohun bagan', 'east bengal',
+  'calcutta high court', 'supreme court of india', 'iit', 'iim', 'aiims',
+  'railways', 'vande bharat', 'upi', 'gst', 'aadhaar', 'bollywood', 'tollywood',
+  'psu', 'govt', 'government',
+];
+
+const FOREIGN_NOISE_REGEXES = [
+  /\b(us|u\.s\.|american)\s+(district|state|county|federal|superior)\s+court\b/i,
+  /\b(florida|texas|california|ohio|georgia|michigan|arizona|nevada|illinois|pennsylvania|virginia|wisconsin|minnesota|colorado|seattle|chicago|atlanta|miami|dallas|houston|detroit|boston|manhattan|brooklyn)\s+(court|judge|police|sheriff|county|resident|woman|man|couple|teen)\b/i,
+  /\b(county\s+jail|mugshot|restraining\s+order|custody\s+battle|alimony|divorce\s+filing|prenup|child\s+support)\b/i,
+  /\b(kardashian|jenner|tmz|paparazzi|wardrobe\s+malfunction|reality\s+tv|dating\s+rumou?r|breakup\s+rumou?r|british\s+royal|meghan\s+markle|prince\s+harry|buckingham\s+palace)\b/i,
+  /\b(nfl|nba|mlb|nhl|nascar|super\s+bowl|college\s+football|march\s+madness)\b/i,
+  /\b(fox\s+news|new\s+york\s+post|page\s+six|people\s+magazine|us\s+weekly|e!\s+news)\b/i,
+];
+
+function computeIndiaRelevance(text: string): number {
+  const lower = text.toLowerCase();
+  let score = 0;
+  for (const term of INDIA_WB_PRIORITY_TERMS) {
+    if (lower.includes(term)) score += 1;
+  }
+  const isNoise = FOREIGN_NOISE_REGEXES.some((rx) => rx.test(lower));
+  if (isNoise && score === 0) return -100;
+  if (isNoise) score -= 4;
+  return score;
+}
+
+function filterAndPrioritizeItems<
+  T extends { headline?: string; title?: string; summary?: string; publishedAt?: string; postedAt?: string }
+>(items: T[], mode: 'india' | 'global' = 'india'): T[] {
+  const nowMs = Date.now();
+  const MAX_STALE_MS = 48 * 60 * 60 * 1000;
+  const FRESH_MS = 24 * 60 * 60 * 1000;
+
+  const evaluated = items
+    .map((item) => {
+      const text = `${item.headline ?? item.title ?? ''} ${item.summary ?? ''}`;
+      const lower = text.toLowerCase();
+      const isNoise = FOREIGN_NOISE_REGEXES.some((rx) => rx.test(lower));
+      const relevance =
+        mode === 'global'
+          ? isNoise
+            ? -100
+            : 0
+          : computeIndiaRelevance(text);
+      const rawDate = item.publishedAt ?? item.postedAt ?? '';
+      const parsedMs = Date.parse(rawDate);
+      const timestamp = Number.isNaN(parsedMs) ? 0 : parsedMs;
+      const ageMs = timestamp > 0 ? Math.max(0, nowMs - timestamp) : Number.MAX_SAFE_INTEGER;
+      return { item, relevance, timestamp, ageMs };
+    })
+    .filter((entry) => entry.relevance >= 0);
+
+  // Prune stories older than 48h when fresher stories exist so stale items never crowd the front page.
+  const recentOnly = evaluated.filter((entry) => entry.ageMs <= MAX_STALE_MS);
+  const pool = recentOnly.length > 0 ? recentOnly : evaluated;
+
+  return pool
+    .sort((a, b) => {
+      const freshA = a.ageMs <= FRESH_MS ? 1 : 0;
+      const freshB = b.ageMs <= FRESH_MS ? 1 : 0;
+      if (freshA !== freshB) return freshB - freshA;
+
+      if (mode === 'india') {
+        const indiaA = a.relevance > 0 ? 1 : 0;
+        const indiaB = b.relevance > 0 ? 1 : 0;
+        if (indiaA !== indiaB) return indiaB - indiaA;
+      }
+
+      return b.timestamp - a.timestamp;
+    })
+    .map((entry) => entry.item);
 }
 
 function normalizeFeedArticle(
   item: QuickNewsFeedItem,
   index: number,
-  section: 'topNews' | 'wb'
+  section: 'topNews' | 'wb' | 'global'
 ): Article {
   const headline = item.headline.trim();
   const summary = (item.shortSummary ?? '').trim();
   const category = mapArticleCategory(item.category, section);
   const rawCategory = (item.category ?? '').trim();
-  const displayCategory = rawCategory || (section === 'wb' ? 'WB' : 'Top News');
+  const displayCategory =
+    rawCategory || (section === 'wb' ? 'WB' : section === 'global' ? 'Global' : 'Top News');
   const externalLink = sanitizeHttpUrl(item.link);
   const id = (item.id ?? '').trim() || `${section}-${index}`;
   const publishedAt = (item.pubDate ?? '').trim();
@@ -275,7 +355,7 @@ function normalizeFeedArticle(
     displayCategory,
     externalLink,
     author: getSourceHost(externalLink) ?? 'QuickNews IN Desk',
-    location: wbRegion ?? (section === 'wb' ? 'West Bengal' : 'India'),
+    location: wbRegion ?? (section === 'wb' ? 'West Bengal' : section === 'global' ? 'International' : 'India'),
     publishedAt,
     readingTimeMinutes: 0,
     imageUrl,
@@ -317,12 +397,14 @@ export interface FetchQuickNewsResult {
   topNews: Article[];
   wb: Article[];
   jobs: JobListing[];
+  global: Article[];
   updatedAt: string | null;
 }
 
 /**
- * Fetches live Top News, West Bengal news, and Jobs directly from Firebase RTDB `/quicknews.json`.
- * Does NOT fall back to dummy/mock data on error so the UI can show honest loading/error/empty states.
+ * Fetches live Top News, West Bengal news, Jobs, and Global/World news directly from
+ * Firebase RTDB `/quicknews.json`. Filters unrelated noise, keeps Top News/WB/Jobs focused
+ * on India & West Bengal, and never falls back to dummy/mock data on error.
  */
 export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
   const response = await fetch(getQuickNewsFeedEndpoint(), {
@@ -340,24 +422,55 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
       topNews: [],
       wb: [],
       jobs: [],
+      global: [],
       updatedAt: null,
     };
   }
 
-  const topNews = sortItemsByDate(
-    toFeedItemList(payload.topNews).map((item, idx) => normalizeFeedArticle(item, idx, 'topNews'))
+  const rawTopNews = toFeedItemList(payload.topNews).map((item, idx) =>
+    normalizeFeedArticle(item, idx, 'topNews')
   );
-  const wb = sortItemsByDate(
-    toFeedItemList(payload.wb).map((item, idx) => normalizeFeedArticle(item, idx, 'wb'))
+  // Route any explicitly Global/World-tagged stories out of Top News into the Global tab.
+  const routedGlobalFromTop = rawTopNews.filter((a) => a.category === 'Global');
+  const indiaTopNews = rawTopNews.filter((a) => a.category !== 'Global');
+
+  const topNews = filterAndPrioritizeItems(
+    indiaTopNews.length > 0 ? indiaTopNews : rawTopNews,
+    'india'
+  ).map((article, idx) => ({ ...article, featured: idx === 0 }));
+
+  const wb = filterAndPrioritizeItems(
+    toFeedItemList(payload.wb).map((item, idx) => normalizeFeedArticle(item, idx, 'wb')),
+    'india'
+  ).map((article, idx) => ({ ...article, featured: idx === 0 }));
+
+  const jobs = filterAndPrioritizeItems(
+    toFeedItemList(payload.jobs).map((item, idx) => normalizeFeedJob(item, idx)),
+    'india'
   );
-  const jobs = sortItemsByDate(
-    toFeedItemList(payload.jobs).map((item, idx) => normalizeFeedJob(item, idx))
+
+  const rawGlobalFeed = toFeedItemList(payload.global ?? payload.world).map((item, idx) =>
+    normalizeFeedArticle(item, idx, 'global')
   );
+  const seenGlobal = new Set<string>();
+  const combinedGlobal: Article[] = [];
+  for (const item of [...rawGlobalFeed, ...routedGlobalFromTop]) {
+    const key = item.externalLink || item.id;
+    if (seenGlobal.has(key)) continue;
+    seenGlobal.add(key);
+    combinedGlobal.push({ ...item, category: 'Global' });
+  }
+
+  const global = filterAndPrioritizeItems(combinedGlobal, 'global').map((article, idx) => ({
+    ...article,
+    featured: idx === 0,
+  }));
+
   const updatedAt = typeof payload.updatedAt === 'string' && payload.updatedAt.trim()
     ? payload.updatedAt.trim()
     : null;
 
-  return { topNews, wb, jobs, updatedAt };
+  return { topNews, wb, jobs, global, updatedAt };
 }
 
 export interface FetchArticlesResult {

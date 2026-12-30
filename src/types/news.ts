@@ -3,6 +3,7 @@ export type NewsCategory =
   | 'WB'
   | 'Jobs'
   | 'India'
+  | 'Global'
   | 'Politics'
   | 'Tech'
   | 'Sports'
@@ -38,6 +39,8 @@ export interface QuickNewsPayload {
   topNews?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
   wb?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
   jobs?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  global?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  world?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
   updatedAt?: string | null;
 }
 
@@ -118,6 +121,7 @@ export const CATEGORIES: NewsCategory[] = [
   'WB',
   'Jobs',
   'India',
+  'Global',
   'Politics',
   'Tech',
   'Sports',
@@ -128,6 +132,7 @@ export const CATEGORIES: NewsCategory[] = [
 export const ARTICLE_CATEGORIES: ArticleCategory[] = [
   'WB',
   'India',
+  'Global',
   'Politics',
   'Tech',
   'Sports',

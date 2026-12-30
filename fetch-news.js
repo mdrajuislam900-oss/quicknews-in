@@ -19,6 +19,7 @@
  *     topNews:  Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
  *     wb:       Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
  *     jobs:     Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
+ *     global:   Array<{ id, headline, shortSummary, category, link, pubDate, imageUrl }>,
  *     updatedAt: string (ISO 8601)
  *   }
  */
@@ -31,7 +32,9 @@ const FIREBASE_DATABASE_URL = (process.env.FIREBASE_DATABASE_URL || '').trim().r
 const FIREBASE_DATABASE_SECRET = (process.env.FIREBASE_DATABASE_SECRET || '').trim();
 const SITE_URL = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
 
-const MAX_ITEMS_PER_SECTION = 8;
+const MAX_ITEMS_PER_SECTION = 12;
+const MAX_AGE_PRIMARY_HOURS = 24;
+const MAX_AGE_HARD_HOURS = 48;
 const REQUEST_TIMEOUT_MS = 15_000;
 const GEMINI_MODEL = 'gemini-helium';
 
@@ -39,25 +42,112 @@ const FEED_SOURCES = {
   topNews: {
     label: 'Top News',
     urls: [
+      'https://news.google.com/rss/search?q=(India+OR+Delhi+OR+Mumbai+OR+Bengaluru+OR+Kolkata+OR+Parliament+OR+RBI+OR+ISRO)+when:1d&hl=en-IN&gl=IN&ceid=IN:en',
       'https://news.google.com/rss/search?q=India+top+news+when:1d&hl=en-IN&gl=IN&ceid=IN:en',
       'https://timesofindia.indiatimes.com/rssfeedstopstories.cms',
+      'https://www.thehindu.com/news/national/feeder/default.rss',
     ],
   },
   wb: {
     label: 'WB',
     urls: [
-      'https://news.google.com/rss/search?q=West+Bengal+OR+Kolkata+OR+Malda+news&hl=en-IN&gl=IN&ceid=IN:en',
-      'https://news.google.com/rss/search?q=West+Bengal+civic+power+transport&hl=en-IN&gl=IN&ceid=IN:en',
+      'https://news.google.com/rss/search?q=(West+Bengal+OR+Kolkata+OR+Malda+OR+Siliguri+OR+Howrah+OR+Darjeeling)+when:2d&hl=en-IN&gl=IN&ceid=IN:en',
+      'https://news.google.com/rss/search?q=West+Bengal+(civic+OR+power+OR+transport+OR+metro+OR+WBSEDCL+OR+election+OR+weather)+when:2d&hl=en-IN&gl=IN&ceid=IN:en',
     ],
   },
   jobs: {
     label: 'Jobs',
     urls: [
-      'https://news.google.com/rss/search?q=WBPSC+OR+SSC+OR+Railway+OR+West+Bengal+government+job+recruitment&hl=en-IN&gl=IN&ceid=IN:en',
-      'https://news.google.com/rss/search?q=India+PSU+government+recruitment+notification&hl=en-IN&gl=IN&ceid=IN:en',
+      'https://news.google.com/rss/search?q=(WBPSC+OR+SSC+OR+Railway+OR+IBPS+OR+UPSC+OR+WBSEDCL)+recruitment+when:2d&hl=en-IN&gl=IN&ceid=IN:en',
+      'https://news.google.com/rss/search?q=India+PSU+government+job+notification+when:2d&hl=en-IN&gl=IN&ceid=IN:en',
+    ],
+  },
+  global: {
+    label: 'Global',
+    urls: [
+      'https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-IN&gl=IN&ceid=IN:en',
+      'https://feeds.bbci.co.uk/news/world/rss.xml',
+      'https://www.thehindu.com/news/international/feeder/default.rss',
     ],
   },
 };
+
+const INDIA_WB_KEYWORDS = [
+  'india', 'indian', 'bharat', 'west bengal', 'bengal', 'kolkata', 'calcutta',
+  'malda', 'siliguri', 'howrah', 'darjeeling', 'jalpaiguri', 'asansol', 'durgapur',
+  'cooch behar', 'murshidabad', 'nadia', 'hooghly', 'salt lake', 'delhi', 'new delhi',
+  'mumbai', 'bengaluru', 'bangalore', 'chennai', 'hyderabad', 'pune', 'ahmedabad',
+  'jaipur', 'lucknow', 'patna', 'guwahati', 'noida', 'gurugram', 'kerala', 'maharashtra',
+  'tamil nadu', 'karnataka', 'odisha', 'assam', 'bihar', 'gujarat', 'uttar pradesh',
+  'modi', 'parliament', 'lok sabha', 'rajya sabha', 'bjp', 'congress', 'tmc',
+  'trinamool', 'mamata', 'amit shah', 'rahul gandhi', 'rbi', 'sebi', 'sensex', 'nifty',
+  'rupee', 'inr', 'crore', 'lakh', 'isro', 'upsc', 'ssc', 'wbpsc', 'wbsedcl', 'rrb',
+  'ibps', 'neet', 'jee', 'bcci', 'ipl', 'team india', 'rohit sharma', 'virat kohli',
+  'jasprit bumrah', 'mohun bagan', 'east bengal', 'calcutta high court', 'high court',
+  'supreme court of india', 'iit', 'iim', 'aiims', 'indian railways', 'vande bharat',
+  'upi', 'gst', 'aadhaar', 'bollywood', 'tollywood', 'bengali', 'psu', 'sarkari',
+];
+
+const FOREIGN_NOISE_PATTERNS = [
+  /\b(us|u\.s\.|american)\s+(district|state|county|federal|superior)\s+court\b/i,
+  /\b(florida|texas|california|ohio|georgia|michigan|arizona|nevada|illinois|pennsylvania|virginia|wisconsin|minnesota|colorado|seattle|chicago|atlanta|miami|dallas|houston|detroit|boston|manhattan|brooklyn)\s+(court|judge|police|sheriff|county|resident|woman|man|couple|teen)\b/i,
+  /\b(county\s+jail|mugshot|restraining\s+order|custody\s+battle|alimony|divorce\s+filing|prenup|child\s+support)\b/i,
+  /\b(kardashian|jenner|tmz|paparazzi|wardrobe\s+malfunction|reality\s+tv|dating\s+rumou?r|breakup\s+rumou?r|british\s+royal|meghan\s+markle|prince\s+harry|buckingham\s+palace)\b/i,
+  /\b(nfl|nba|mlb|nhl|nascar|super\s+bowl|college\s+football|march\s+madness)\b/i,
+  /\b(fox\s+news|new\s+york\s+post|page\s+six|people\s+magazine|us\s+weekly|e!\s+news)\b/i,
+];
+
+const GLOBAL_WORLD_KEYWORDS = [
+  'united nations', 'un ', 'g20', 'g7', 'nato', 'european union', 'eu ', 'who', 'imf',
+  'world bank', 'summit', 'diplomacy', 'treaty', 'ceasefire', 'tariff', 'trade deal',
+  'climate', 'sanctions', 'oil price', 'central bank', 'federal reserve', 'geopolit',
+  'middle east', 'ukraine', 'russia', 'china', 'japan', 'south korea', 'europe',
+  'africa', 'latin america', 'australia', 'canada', 'uk ', 'britain', 'france',
+  'germany', 'israel', 'gaza', 'iran', 'pacific', 'election', 'parliament', 'president',
+  'prime minister', 'global', 'international', 'world',
+];
+
+function getRelevanceScore(item, sectionKey) {
+  const text = `${item.title || ''} ${item.description || ''}`.toLowerCase();
+  const isForeignNoise = FOREIGN_NOISE_PATTERNS.some((pattern) => pattern.test(text));
+
+  if (sectionKey === 'global') {
+    let globalScore = 0;
+    for (const kw of GLOBAL_WORLD_KEYWORDS) {
+      if (text.includes(kw)) globalScore += 2;
+    }
+    if (isForeignNoise && globalScore < 2) {
+      return -100; // Drop tabloid celebrity gossip and petty local county stories from Global too.
+    }
+    if (isForeignNoise) {
+      globalScore -= 4;
+    }
+    return globalScore;
+  }
+
+  let score = 0;
+
+  for (const kw of INDIA_WB_KEYWORDS) {
+    if (text.includes(kw)) {
+      score += 2;
+      if (sectionKey === 'wb' && ['west bengal', 'kolkata', 'malda', 'siliguri', 'howrah', 'darjeeling', 'wbsedcl', 'tmc', 'mamata'].includes(kw)) {
+        score += 3;
+      }
+      if (sectionKey === 'jobs' && ['wbpsc', 'ssc', 'railway', 'rrb', 'ibps', 'upsc', 'wbsedcl', 'psu', 'recruitment'].includes(kw)) {
+        score += 3;
+      }
+    }
+  }
+
+  if (isForeignNoise && score < 2) {
+    return -100; // Drop unrelated foreign celebrity/US local court stories.
+  }
+  if (isForeignNoise) {
+    score -= 4;
+  }
+
+  return score;
+}
 
 function withSiteUrl(relativePath) {
   return SITE_URL ? `${SITE_URL}${relativePath}` : relativePath;
@@ -78,12 +168,15 @@ const CATEGORY_FALLBACK_IMAGES = {
   business: withSiteUrl('/images/business.jpg'),
   economy: withSiteUrl('/images/business.jpg'),
   entertainment: withSiteUrl('/images/entertainment.jpg'),
+  global: withSiteUrl('/images/global.jpg'),
+  world: withSiteUrl('/images/global.jpg'),
 };
 
 function getFallbackImageUrl(sectionKey, category, headline = '', summary = '') {
   const text = `${category || ''} ${headline} ${summary}`.toLowerCase();
 
   if (sectionKey === 'jobs') return CATEGORY_FALLBACK_IMAGES.jobs;
+  if (sectionKey === 'global') return CATEGORY_FALLBACK_IMAGES.global;
   if (sectionKey === 'wb' || text.includes('west bengal') || text.includes('kolkata')) {
     if (
       text.includes('north bengal') ||
@@ -98,6 +191,9 @@ function getFallbackImageUrl(sectionKey, category, headline = '', summary = '') 
   }
 
   const catLower = (category || '').toLowerCase();
+  if (catLower.includes('global') || catLower.includes('world') || catLower.includes('internat')) {
+    return CATEGORY_FALLBACK_IMAGES.global;
+  }
   if (catLower.includes('tech') || catLower.includes('ai') || catLower.includes('isro')) {
     return CATEGORY_FALLBACK_IMAGES.tech;
   }
@@ -135,7 +231,7 @@ const RESPONSE_SCHEMA = {
       },
       category: {
         type: 'string',
-        description: 'Concise category label (e.g., Top News, WB, Jobs, India, Politics, Tech, Sports, Business).',
+        description: 'Concise category label (e.g., Top News, WB, Jobs, India, Global, Politics, Tech, Sports, Business).',
       },
     },
     required: ['index', 'headline', 'shortSummary', 'category'],
@@ -343,9 +439,53 @@ async function fetchSectionRss(sectionKey, config) {
     }
   }
 
-  return collected
-    .sort((a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime())
-    .slice(0, MAX_ITEMS_PER_SECTION);
+  const nowMs = Date.now();
+  const droppedNoise = [];
+  const scored = [];
+
+  for (const item of collected) {
+    const relevance = getRelevanceScore(item, sectionKey);
+    if (relevance < 0) {
+      droppedNoise.push(item.title);
+      continue;
+    }
+
+    const pubMs = new Date(item.pubDate).getTime();
+    const ageHours = Number.isNaN(pubMs) ? 999 : Math.max(0, (nowMs - pubMs) / (60 * 60 * 1000));
+    scored.push({ ...item, relevance, ageHours, pubMs: Number.isNaN(pubMs) ? 0 : pubMs });
+  }
+
+  if (droppedNoise.length > 0) {
+    console.log(`[${sectionKey}] Filtered out ${droppedNoise.length} unrelated foreign/noise item(s).`);
+  }
+
+  // Strictly prioritize fresh India/WB stories: <=24h first, then <=48h; prune >48h unless section would be empty.
+  const within48h = scored.filter((item) => item.ageHours <= MAX_AGE_HARD_HOURS);
+  const prunedCount = scored.length - within48h.length;
+  if (prunedCount > 0) {
+    console.log(`[${sectionKey}] Pruned ${prunedCount} stale item(s) older than ${MAX_AGE_HARD_HOURS}h.`);
+  }
+
+  const candidatePool = within48h.length >= 3 ? within48h : scored;
+
+  // For Top News, prefer items with explicit India/WB relevance over generic global headlines.
+  const indiaFocused =
+    sectionKey === 'topNews'
+      ? candidatePool.filter((item) => item.relevance > 0)
+      : candidatePool;
+  const finalPool = indiaFocused.length >= 4 ? indiaFocused : candidatePool;
+
+  return finalPool
+    .sort((a, b) => {
+      const freshA = a.ageHours <= MAX_AGE_PRIMARY_HOURS ? 1 : 0;
+      const freshB = b.ageHours <= MAX_AGE_PRIMARY_HOURS ? 1 : 0;
+      if (freshA !== freshB) return freshB - freshA;
+
+      if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+      return b.pubMs - a.pubMs;
+    })
+    .slice(0, MAX_ITEMS_PER_SECTION)
+    .map(({ relevance: _r, ageHours: _a, pubMs: _p, ...cleanItem }) => cleanItem);
 }
 
 function makeItemId(sectionKey, link, index) {
@@ -364,10 +504,12 @@ async function rewriteSectionWithGemini(ai, sectionKey, defaultCategory, rawItem
 
   const systemInstruction =
     sectionKey === 'jobs'
-      ? 'You are the Jobs & Recruitment editor for QuickNews IN. Rewrite each recruitment alert into clean, original, factual English JSON. Mention the recruiting organization, role, or exam clearly when present. Do not invent dates, fees, or URLs. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 factual sentences.'
+      ? 'You are the Jobs & Recruitment editor for QuickNews IN. Rewrite each Indian/West Bengal recruitment alert into clean, original, factual English JSON. Mention the recruiting organization, role, or exam clearly when present. Do not invent dates, fees, or URLs. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 factual sentences.'
       : sectionKey === 'wb'
-        ? 'You are the West Bengal desk editor for QuickNews IN. Rewrite each RSS headline and snippet into clean, original, neutral English journalism. Do not copy publisher branding or suffix tags like "- The Hindu". Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
-        : 'You are the Top News editor for QuickNews IN. Rewrite each Indian news item into clean, original, neutral English journalism focused on India. Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.';
+        ? 'You are the West Bengal desk editor for QuickNews IN. Rewrite each West Bengal / Kolkata RSS headline and snippet into clean, original, neutral English journalism. Do not copy publisher branding or suffix tags like "- The Hindu". Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
+        : sectionKey === 'global'
+          ? 'You are the World & Global Affairs editor for QuickNews IN. Rewrite each international news item into clean, original, neutral English journalism for Indian readers. Focus on major geopolitics, diplomacy, global economy, climate, science, and world events. Always use category "Global". Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
+          : 'You are the Top News editor for QuickNews IN, an Indian digital newsroom. Rewrite each India-focused news item into clean, original, neutral English journalism. Focus on India, West Bengal, politics, economy, sports, tech, and business. Strip publisher suffixes. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.';
 
   const maxAttempts = 3;
   let lastError;
@@ -470,32 +612,40 @@ async function main() {
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 
-  console.log('Fetching RSS feeds for Top News, WB, and Jobs...');
-  const [rawTopNews, rawWb, rawJobs] = await Promise.all([
+  console.log('Fetching RSS feeds for Top News, WB, Jobs, and Global...');
+  const [rawTopNews, rawWb, rawJobs, rawGlobal] = await Promise.all([
     fetchSectionRss('topNews', FEED_SOURCES.topNews),
     fetchSectionRss('wb', FEED_SOURCES.wb),
     fetchSectionRss('jobs', FEED_SOURCES.jobs),
+    fetchSectionRss('global', FEED_SOURCES.global),
   ]);
 
   console.log(
-    `Fetched RSS items -> topNews: ${rawTopNews.length}, wb: ${rawWb.length}, jobs: ${rawJobs.length}`
+    `Fetched RSS items -> topNews: ${rawTopNews.length}, wb: ${rawWb.length}, jobs: ${rawJobs.length}, global: ${rawGlobal.length}`
   );
 
-  if (rawTopNews.length === 0 && rawWb.length === 0 && rawJobs.length === 0) {
+  if (
+    rawTopNews.length === 0 &&
+    rawWb.length === 0 &&
+    rawJobs.length === 0 &&
+    rawGlobal.length === 0
+  ) {
     throw new Error('No RSS items could be fetched from any configured feed.');
   }
 
   console.log(`Rewriting items via Gemini (${GEMINI_MODEL})...`);
-  const [topNews, wb, jobs] = await Promise.all([
+  const [topNews, wb, jobs, global] = await Promise.all([
     rewriteSectionWithGemini(ai, 'topNews', FEED_SOURCES.topNews.label, rawTopNews),
     rewriteSectionWithGemini(ai, 'wb', FEED_SOURCES.wb.label, rawWb),
     rewriteSectionWithGemini(ai, 'jobs', FEED_SOURCES.jobs.label, rawJobs),
+    rewriteSectionWithGemini(ai, 'global', FEED_SOURCES.global.label, rawGlobal),
   ]);
 
   const payload = {
     topNews,
     wb,
     jobs,
+    global,
     updatedAt: new Date().toISOString(),
   };
 
@@ -503,7 +653,7 @@ async function main() {
   await pushToFirebase(payload);
 
   console.log(
-    `Done! Updated /quicknews.json at ${payload.updatedAt} (topNews: ${topNews.length}, wb: ${wb.length}, jobs: ${jobs.length})`
+    `Done! Updated /quicknews.json at ${payload.updatedAt} (topNews: ${topNews.length}, wb: ${wb.length}, jobs: ${jobs.length}, global: ${global.length})`
   );
 }
 

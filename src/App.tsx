@@ -1,7 +1,7 @@
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDraftDrawer } from './components/AdminDraftDrawer';
-import { AdSlot, HAS_REAL_ADSENSE } from './components/AdSlot';
+import { AdSlot } from './components/AdSlot';
 import { ArticleCard } from './components/ArticleCard';
 import { ArticleReader } from './components/ArticleReader';
 import { CricketScoreTicker } from './components/CricketScoreTicker';
@@ -66,6 +66,7 @@ function matchesWbRegion(article: Article, wbRegion: WBRegionFilter): boolean {
 export default function App() {
   const [topNewsArticles, setTopNewsArticles] = useState<Article[]>([]);
   const [wbArticles, setWbArticles] = useState<Article[]>([]);
+  const [globalArticles, setGlobalArticles] = useState<Article[]>([]);
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [feedUpdatedAt, setFeedUpdatedAt] = useState<string | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
@@ -113,13 +114,14 @@ export default function App() {
       if (!isMountedRef.current) return;
       setTopNewsArticles(feed.topNews);
       setWbArticles(feed.wb);
+      setGlobalArticles(feed.global);
       setJobs(feed.jobs);
       setFeedUpdatedAt(feed.updatedAt);
 
       if (isInitial) {
         const storySlug = new URLSearchParams(window.location.search).get('story');
         if (storySlug) {
-          const allItems = [...feed.topNews, ...feed.wb];
+          const allItems = [...feed.topNews, ...feed.wb, ...feed.global];
           const match = allItems.find((a) => a.slug === storySlug);
           if (match) {
             setSelectedArticle(match);
@@ -184,6 +186,8 @@ export default function App() {
       sourceList = topNewsArticles;
     } else if (activeCategory === 'WB') {
       sourceList = wbArticles.filter((article) => matchesWbRegion(article, wbRegion));
+    } else if (activeCategory === 'Global') {
+      sourceList = globalArticles;
     } else {
       const target = activeCategory.toLowerCase();
       sourceList = allNewsArticles.filter((article) => {
@@ -204,11 +208,20 @@ export default function App() {
         (article.region ?? '').toLowerCase().includes(query)
       );
     });
-  }, [topNewsArticles, wbArticles, allNewsArticles, activeCategory, wbRegion, searchQuery]);
+  }, [
+    topNewsArticles,
+    wbArticles,
+    globalArticles,
+    allNewsArticles,
+    activeCategory,
+    wbRegion,
+    searchQuery,
+  ]);
 
-  // Hero story displays on Top News and WB when not searching.
+  // Hero story displays on Top News, WB, and Global when not searching.
   const showHero =
-    !searchQuery.trim() && (activeCategory === 'Top News' || activeCategory === 'WB');
+    !searchQuery.trim() &&
+    (activeCategory === 'Top News' || activeCategory === 'WB' || activeCategory === 'Global');
 
   const heroArticle = useMemo(() => {
     if (!showHero || filteredArticles.length === 0) return null;
@@ -226,14 +239,16 @@ export default function App() {
 
   const relatedArticles = useMemo(() => {
     if (!selectedArticle) return [];
-    const sameCategory = allNewsArticles.filter(
+    const pool =
+      selectedArticle.category === 'Global' ? globalArticles : allNewsArticles;
+    const sameCategory = pool.filter(
       (a) => a.id !== selectedArticle.id && a.category === selectedArticle.category
     );
-    const others = allNewsArticles.filter(
+    const others = pool.filter(
       (a) => a.id !== selectedArticle.id && a.category !== selectedArticle.category
     );
     return [...sameCategory, ...others].slice(0, 2);
-  }, [allNewsArticles, selectedArticle]);
+  }, [allNewsArticles, globalArticles, selectedArticle]);
 
   const updatedLabel = useMemo(
     () => (feedUpdatedAt ? formatPubDate(feedUpdatedAt) : ''),
@@ -248,16 +263,23 @@ export default function App() {
   };
 
   const handleDraftPublished = (publishedArticle: Article, draftId: string) => {
-    if (publishedArticle.category === 'WB') {
-      setWbArticles((prev) => [
+    if (publishedArticle.category === 'Global') {
+      setGlobalArticles((prev) => [
+        publishedArticle,
+        ...prev.filter((a) => a.id !== publishedArticle.id),
+      ]);
+    } else {
+      if (publishedArticle.category === 'WB') {
+        setWbArticles((prev) => [
+          publishedArticle,
+          ...prev.filter((a) => a.id !== publishedArticle.id),
+        ]);
+      }
+      setTopNewsArticles((prev) => [
         publishedArticle,
         ...prev.filter((a) => a.id !== publishedArticle.id),
       ]);
     }
-    setTopNewsArticles((prev) => [
-      publishedArticle,
-      ...prev.filter((a) => a.id !== publishedArticle.id),
-    ]);
     setDrafts((prev) => prev.filter((d) => d.id !== draftId));
   };
 
@@ -357,17 +379,11 @@ export default function App() {
         />
       )}
 
-      {/* Top Leaderboard Ad Slot (only rendered when a real AdSense ID is active) */}
-      {HAS_REAL_ADSENSE && (
-        <div className="border-b border-[#e8e5dd] dark:border-[#22211e] bg-[#f4f2ec] dark:bg-[#121210]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
-            <AdSlot variant="leaderboard" slotId="top-leaderboard-banner" />
-          </div>
-        </div>
-      )}
+      {/* Top Leaderboard Ad Slot (stays collapsed to 0px unless a real ad fills) */}
+      <AdSlot variant="leaderboard" slotId="top-leaderboard-banner" />
 
       {/* Main Newsroom Layout */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:pt-5 sm:pb-9">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-7 sm:pt-4 sm:pb-8">
         {isLoading ? (
           <div className="space-y-8 animate-pulse" aria-label="Loading live newsroom">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -514,9 +530,43 @@ export default function App() {
               </section>
             )}
 
+            {/* Dedicated Global / World Desk Header */}
+            {activeCategory === 'Global' && (
+              <section
+                aria-label="Global desk header"
+                className="bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-5 sm:p-6 mb-7"
+              >
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                      <span className="inline-flex items-center rounded-sm bg-[#1e3a5f] dark:bg-[#1d3557] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                        Global Desk
+                      </span>
+                      <span className="text-xs font-medium text-[#5a5853] dark:text-[#a8a59e]">
+                        World Affairs · Geopolitics · Diplomacy · Global Economy
+                      </span>
+                    </div>
+                    <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[#141413] dark:text-[#f5f4f0]">
+                      International Reports &amp; World Headlines
+                    </h2>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => loadFeed(false)}
+                    disabled={isRefreshing}
+                    className="inline-flex items-center gap-1.5 self-start md:self-auto px-3 py-1.5 text-[11px] font-semibold text-[#3f3d38] dark:text-[#d2cfc7] bg-[#f6f5f1] dark:bg-[#1c1b18] border border-[#ddd9ce] dark:border-[#32302b] hover:border-[#dc2626] dark:hover:border-[#fb923c] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </section>
+            )}
+
             {/* Featured Hero Story */}
             {heroArticle && (
-              <section aria-label="Featured story" className="mb-7">
+              <section aria-label="Featured story" className="mb-6">
                 <HeroStory
                   article={heroArticle}
                   badgeText={
@@ -524,7 +574,9 @@ export default function App() {
                       ? "Today's Top Stories"
                       : activeCategory === 'WB'
                         ? 'West Bengal Lead'
-                        : undefined
+                        : activeCategory === 'Global'
+                          ? 'World & Global Lead'
+                          : undefined
                   }
                   onSelect={setSelectedArticle}
                 />
@@ -550,21 +602,31 @@ export default function App() {
                             ? wbRegion === 'All WB'
                               ? 'More From West Bengal'
                               : `${wbRegion} Updates`
-                            : activeCategory}
+                            : activeCategory === 'Global'
+                              ? heroArticle
+                                ? 'More World Headlines'
+                                : 'Global Headlines'
+                              : activeCategory}
                     </h2>
                     {activeCategory === 'Top News' && !searchQuery.trim() && (
                       <span className="inline-flex items-center rounded-sm bg-[#fee2e2] dark:bg-[#3f1616] border border-[#fecaca] dark:border-[#7f1d1d] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#b91c1c] dark:text-[#fca5a5]">
                         India &amp; WB · Latest First
                       </span>
                     )}
+                    {activeCategory === 'Global' && !searchQuery.trim() && (
+                      <span className="inline-flex items-center rounded-sm bg-[#e0eaf5] dark:bg-[#162638] border border-[#bfd2e8] dark:border-[#2a4563] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1e3a5f] dark:text-[#93c5fd]">
+                        World Desk · Latest First
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3 text-xs font-medium text-[#5a5853] dark:text-[#a8a59e]">
-                    {updatedLabel && activeCategory === 'Top News' && (
-                      <span className="tabular-nums hidden sm:inline">
-                        Updated {updatedLabel}
-                      </span>
-                    )}
+                    {updatedLabel &&
+                      (activeCategory === 'Top News' || activeCategory === 'Global') && (
+                        <span className="tabular-nums hidden sm:inline">
+                          Updated {updatedLabel}
+                        </span>
+                      )}
                     <span className="tabular-nums whitespace-nowrap">
                       {filteredArticles.length}{' '}
                       {filteredArticles.length === 1 ? 'story' : 'stories'}
@@ -591,12 +653,16 @@ export default function App() {
                           ? 'No live stories available right now.'
                           : activeCategory === 'WB' && wbRegion === 'All WB'
                             ? 'No West Bengal updates available right now.'
-                            : `No live ${activeCategory} stories in the current feed.`}
+                            : activeCategory === 'Global'
+                              ? 'No global headlines available right now.'
+                              : `No live ${activeCategory} stories in the current feed.`}
                     </p>
                     <p className="mt-2 text-sm text-[#5a5853] dark:text-[#a8a59e]">
                       {searchQuery.trim() || wbRegion !== 'All WB'
                         ? 'Try another keyword or reset your filters.'
-                        : 'Refresh to check for the latest updates or browse Top News.'}
+                        : activeCategory === 'Global'
+                          ? 'World headlines will appear after the next feed sync, or switch back to Top News.'
+                          : 'Refresh to check for the latest updates or browse Top News.'}
                     </p>
                     <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                       {(searchQuery.trim() ||

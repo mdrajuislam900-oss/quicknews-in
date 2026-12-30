@@ -1,5 +1,6 @@
 import businessImg from '../assets/images/news_mumbai_business_1798566607807.jpg';
 import entertainmentImg from '../assets/images/news_cinema_entertainment_1798566608890.jpg';
+import globalImg from '../assets/images/global_world_desk_1798639749262.jpg';
 import jobsImg from '../assets/images/news_metro_india_1798566609018.jpg';
 import sportsImg from '../assets/images/news_cricket_sports_1798566608848.jpg';
 import techImg from '../assets/images/news_isro_tech_1798566607644.jpg';
@@ -51,6 +52,9 @@ export function getCategoryFallbackImage(
   }
   if (cat.includes('entertain') || cat.includes('cinema') || cat.includes('bollywood') || cat.includes('movie')) {
     return entertainmentImg;
+  }
+  if (cat.includes('global') || cat.includes('world') || cat.includes('internat')) {
+    return globalImg;
   }
 
   return topNewsImg;
