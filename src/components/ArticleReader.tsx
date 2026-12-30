@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Copy, ExternalLink, Share2, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
 import { formatPubDate, getSourceHost, sanitizeHttpUrl } from '../lib/firebaseRtdb';
@@ -6,12 +6,18 @@ import { Article } from '../types/news';
 import { AdSlot } from './AdSlot';
 import { ArticleMedia } from './ArticleMedia';
 import { QuickNewsLogo } from './QuickNewsLogo';
+import { ShareTarget } from './ShareModal';
+import { StoryActionBar } from './StoryActionBar';
 
 interface ArticleReaderProps {
   article: Article;
   relatedArticles: Article[];
   onClose: () => void;
   onSelectArticle: (article: Article) => void;
+  speakingId?: string | null;
+  isSpeechSupported?: boolean;
+  onToggleSpeak?: (id: string, text: string) => void;
+  onOpenShareModal?: (target: ShareTarget) => void;
 }
 
 export function ArticleReader({
@@ -19,10 +25,15 @@ export function ArticleReader({
   relatedArticles,
   onClose,
   onSelectArticle,
+  speakingId,
+  isSpeechSupported = false,
+  onToggleSpeak,
+  onOpenShareModal,
 }: ArticleReaderProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const headlineRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
   const [readProgress, setReadProgress] = useState(0);
-  const [copied, setCopied] = useState(false);
 
   const safeExternalUrl = sanitizeHttpUrl(article.externalLink);
   const sourceHost = getSourceHost(safeExternalUrl);
@@ -37,21 +48,11 @@ export function ArticleReader({
     `${categoryLabel} ${article.headline} ${article.summary}`
   );
 
-  // Build shareable URL safely without hardcoding hostnames.
-  const shareUrl = useMemo(() => {
-    const base =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}${window.location.pathname}`
-        : '';
-    return `${base}?story=${encodeURIComponent(article.slug)}`;
-  }, [article.slug]);
-
-  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
-    `${article.headline} — QuickNews IN\n${shareUrl}`
-  )}`;
-  const facebookHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-    shareUrl
-  )}`;
+  const getSpeakText = () => {
+    const h = headlineRef.current?.innerText?.trim() || article.headline;
+    const s = summaryRef.current?.innerText?.trim() || article.summary;
+    return [h, s].filter(Boolean).join('. ');
+  };
 
   // Lock background scroll & close on Escape.
   useEffect(() => {
@@ -75,7 +76,6 @@ export function ArticleReader({
       scrollContainerRef.current.scrollTop = 0;
     }
     setReadProgress(0);
-    setCopied(false);
   }, [article.id]);
 
   const handleScroll = () => {
@@ -87,23 +87,6 @@ export function ArticleReader({
       return;
     }
     setReadProgress(Math.min(100, Math.max(0, (el.scrollTop / maxScroll) * 100)));
-  };
-
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
-    } catch {
-      const temp = document.createElement('input');
-      temp.value = shareUrl;
-      document.body.appendChild(temp);
-      temp.select();
-      document.execCommand('copy');
-      document.body.removeChild(temp);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
-    }
   };
 
   // Format exact IST date only when publishedAt is a parseable timestamp.
@@ -224,6 +207,7 @@ export function ArticleReader({
 
           <h1
             id="reader-headline"
+            ref={headlineRef}
             className="font-serif text-[clamp(1.85rem,3.8vw,2.85rem)] font-bold leading-[1.16] tracking-tight text-[#141413] dark:text-[#f5f4f0] [text-wrap:balance]"
           >
             {article.headline}
@@ -249,44 +233,17 @@ export function ArticleReader({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={whatsappHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#d6d3ca] dark:border-[#34322d] text-[#1f1e1c] dark:text-[#e5e3dc] hover:bg-[#f2f0ea] dark:hover:bg-[#1e1d1a] transition-colors whitespace-nowrap"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                WhatsApp
-              </a>
-
-              <a
-                href={facebookHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#d6d3ca] dark:border-[#34322d] text-[#1f1e1c] dark:text-[#e5e3dc] hover:bg-[#f2f0ea] dark:hover:bg-[#1e1d1a] transition-colors whitespace-nowrap"
-              >
-                Facebook
-              </a>
-
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#d6d3ca] dark:border-[#34322d] text-[#1f1e1c] dark:text-[#e5e3dc] hover:bg-[#f2f0ea] dark:hover:bg-[#1e1d1a] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#15803d] dark:text-[#4ade80]" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy Link
-                  </>
-                )}
-              </button>
-            </div>
+            <StoryActionBar
+              id={article.id}
+              slug={article.slug}
+              headline={article.headline}
+              summary={article.summary}
+              getSpeakText={getSpeakText}
+              isSpeaking={speakingId === article.id}
+              isSpeechSupported={isSpeechSupported}
+              onToggleSpeak={onToggleSpeak}
+              onOpenShareModal={onOpenShareModal}
+            />
           </div>
 
           {/* Hero Photograph & Caption */}
@@ -310,7 +267,10 @@ export function ArticleReader({
           {/* Full Rewritten Summary */}
           {article.summary && (
             <div className="my-6 text-[18px] leading-[1.78] text-[#22211e] dark:text-[#eae8e1]">
-              <p className={bodyParagraphs.length === 0 ? 'editorial-dropcap' : ''}>
+              <p
+                ref={summaryRef}
+                className={bodyParagraphs.length === 0 ? 'editorial-dropcap' : ''}
+              >
                 {article.summary}
               </p>
             </div>

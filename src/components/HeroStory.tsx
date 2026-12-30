@@ -1,16 +1,34 @@
 import { ArrowRight } from 'lucide-react';
+import { useRef } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
+import { ShareTarget } from './ShareModal';
+import { StoryActionBar } from './StoryActionBar';
 
 interface HeroStoryProps {
   article: Article;
   badgeText?: string;
   onSelect: (article: Article) => void;
+  speakingId?: string | null;
+  isSpeechSupported?: boolean;
+  onToggleSpeak?: (id: string, text: string) => void;
+  onOpenShareModal?: (target: ShareTarget) => void;
 }
 
-export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
+export function HeroStory({
+  article,
+  badgeText,
+  onSelect,
+  speakingId,
+  isSpeechSupported = false,
+  onToggleSpeak,
+  onOpenShareModal,
+}: HeroStoryProps) {
+  const headlineRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+
   const effectiveBadge =
     badgeText ??
     (article.category === 'WB'
@@ -28,6 +46,12 @@ export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
     article.region,
     `${categoryLabel} ${article.headline} ${article.summary}`
   );
+
+  const getSpeakText = () => {
+    const h = headlineRef.current?.innerText?.trim() || article.headline;
+    const s = summaryRef.current?.innerText?.trim() || article.summary;
+    return [h, s].filter(Boolean).join('. ');
+  };
 
   return (
     <article
@@ -80,48 +104,68 @@ export function HeroStory({ article, badgeText, onSelect }: HeroStoryProps) {
             )}
           </div>
 
-          <h1 className="font-serif text-[clamp(1.75rem,2.9vw,2.55rem)] font-bold leading-[1.15] tracking-tight text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors [text-wrap:balance]">
+          <h1
+            ref={headlineRef}
+            className="font-serif text-[clamp(1.75rem,2.9vw,2.55rem)] font-bold leading-[1.15] tracking-tight text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors [text-wrap:balance]"
+          >
             {article.headline}
           </h1>
 
           {article.summary && (
-            <p className="mt-4 text-[15px] leading-relaxed text-[#474540] dark:text-[#c7c4bc] line-clamp-3">
+            <p
+              ref={summaryRef}
+              className="mt-4 text-[15px] leading-relaxed text-[#474540] dark:text-[#c7c4bc] line-clamp-3"
+            >
               {article.summary}
             </p>
           )}
         </div>
 
-        <div className="mt-6 pt-4 border-t border-[#ece9e1] dark:border-[#24231f] flex items-center justify-between gap-4">
-          <div className="text-xs text-[#5a5853] dark:text-[#a8a59e] truncate">
-            {isExternal ? (
-              <span className="font-medium text-[#3f3d38] dark:text-[#d2cfc7]">
-                {sourceHost ? `Source: ${sourceHost}` : 'QuickNews IN Summary'}
-              </span>
-            ) : (
-              <>
-                <span className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc]">
-                  {article.author}
+        <div className="mt-6 pt-4 border-t border-[#ece9e1] dark:border-[#24231f] flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="text-xs text-[#5a5853] dark:text-[#a8a59e] truncate">
+              {isExternal ? (
+                <span className="font-medium text-[#3f3d38] dark:text-[#d2cfc7]">
+                  {sourceHost ? `Source: ${sourceHost}` : 'QuickNews IN Summary'}
                 </span>
-                <span aria-hidden="true" className="mx-1.5">
-                  ·
-                </span>
-                <span>{article.location}</span>
-                {article.readingTimeMinutes > 0 && (
-                  <>
-                    <span aria-hidden="true" className="mx-1.5">
-                      ·
-                    </span>
-                    <span className="tabular-nums">{article.readingTimeMinutes} min read</span>
-                  </>
-                )}
-              </>
-            )}
+              ) : (
+                <>
+                  <span className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc]">
+                    {article.author}
+                  </span>
+                  <span aria-hidden="true" className="mx-1.5">
+                    ·
+                  </span>
+                  <span>{article.location}</span>
+                  {article.readingTimeMinutes > 0 && (
+                    <>
+                      <span aria-hidden="true" className="mx-1.5">
+                        ·
+                      </span>
+                      <span className="tabular-nums">{article.readingTimeMinutes} min read</span>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#dc2626] dark:text-[#fb923c] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
+              Read Story
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#dc2626] dark:text-[#fb923c] group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
-            Read Story
-            <ArrowRight className="w-3.5 h-3.5" />
-          </span>
+          <StoryActionBar
+            id={article.id}
+            slug={article.slug}
+            headline={article.headline}
+            summary={article.summary}
+            getSpeakText={getSpeakText}
+            isSpeaking={speakingId === article.id}
+            isSpeechSupported={isSpeechSupported}
+            onToggleSpeak={onToggleSpeak}
+            onOpenShareModal={onOpenShareModal}
+          />
         </div>
       </div>
     </article>

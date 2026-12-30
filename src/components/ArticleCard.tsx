@@ -1,24 +1,47 @@
 import { ArrowRight } from 'lucide-react';
+import { useRef } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
+import { ShareTarget } from './ShareModal';
+import { StoryActionBar } from './StoryActionBar';
 
 interface ArticleCardProps {
   article: Article;
   onSelect: (article: Article) => void;
+  speakingId?: string | null;
+  isSpeechSupported?: boolean;
+  onToggleSpeak?: (id: string, text: string) => void;
+  onOpenShareModal?: (target: ShareTarget) => void;
 }
 
-export function ArticleCard({ article, onSelect }: ArticleCardProps) {
+export function ArticleCard({
+  article,
+  onSelect,
+  speakingId,
+  isSpeechSupported = false,
+  onToggleSpeak,
+  onOpenShareModal,
+}: ArticleCardProps) {
+  const headlineRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+
   const formattedDate = formatPubDate(article.publishedAt);
   const categoryLabel = article.displayCategory ?? article.category;
   const sourceHost = getSourceHost(article.externalLink);
   const isExternal = Boolean(article.externalLink);
   const fallbackImage = getCategoryFallbackImage(
-    article.category,
+    article.isJob ? 'Jobs' : article.category,
     article.region,
     `${categoryLabel} ${article.headline} ${article.summary}`
   );
+
+  const getSpeakText = () => {
+    const h = headlineRef.current?.innerText?.trim() || article.headline;
+    const s = summaryRef.current?.innerText?.trim() || article.summary;
+    return [h, s].filter(Boolean).join('. ');
+  };
 
   return (
     <article
@@ -67,28 +90,49 @@ export function ArticleCard({ article, onSelect }: ArticleCardProps) {
           )}
         </div>
 
-        <h3 className="font-serif text-[18px] sm:text-[19px] font-bold leading-[1.3] tracking-[-0.01em] text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors [text-wrap:balance]">
+        <h3
+          ref={headlineRef}
+          className="font-serif text-[18px] sm:text-[19px] font-bold leading-[1.3] tracking-[-0.01em] text-[#141413] dark:text-[#f5f4f0] group-hover:text-[#b91c1c] dark:group-hover:text-[#fb923c] transition-colors [text-wrap:balance]"
+        >
           {article.headline}
         </h3>
 
         {article.summary && (
-          <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#4f4d47] dark:text-[#bdbab2] line-clamp-3 flex-1">
+          <p
+            ref={summaryRef}
+            className="mt-2.5 text-[13.5px] leading-relaxed text-[#4f4d47] dark:text-[#bdbab2] line-clamp-3 flex-1"
+          >
             {article.summary}
           </p>
         )}
 
-        <div className="mt-4 pt-3 border-t border-[#efede7] dark:border-[#24231f] flex items-center justify-between gap-3 text-xs">
-          <span className="text-[#696660] dark:text-[#98958d] truncate">
-            {isExternal
-              ? sourceHost ?? 'QuickNews IN'
-              : article.readingTimeMinutes > 0
-                ? `${article.readingTimeMinutes} min read`
-                : article.location}
-          </span>
-          <span className="inline-flex items-center gap-1 font-semibold text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors whitespace-nowrap shrink-0">
-            Read More
-            <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-          </span>
+        <div className="mt-4 pt-3 border-t border-[#efede7] dark:border-[#24231f] flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <span className="text-[#696660] dark:text-[#98958d] truncate">
+              {isExternal
+                ? sourceHost ?? 'QuickNews IN'
+                : article.readingTimeMinutes > 0
+                  ? `${article.readingTimeMinutes} min read`
+                  : article.location}
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors whitespace-nowrap shrink-0">
+              Read More
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </div>
+
+          <StoryActionBar
+            id={article.id}
+            slug={article.slug}
+            headline={article.headline}
+            summary={article.summary}
+            getSpeakText={getSpeakText}
+            isSpeaking={speakingId === article.id}
+            isSpeechSupported={isSpeechSupported}
+            onToggleSpeak={onToggleSpeak}
+            onOpenShareModal={onOpenShareModal}
+            compact
+          />
         </div>
       </div>
     </article>

@@ -10,6 +10,8 @@ import { Header } from './components/Header';
 import { HeroStory } from './components/HeroStory';
 import { JobsBoard } from './components/JobsBoard';
 import { LegalModal, LegalPageId } from './components/LegalModal';
+import { ShareModal, ShareTarget } from './components/ShareModal';
+import { useSpeechReader } from './hooks/useSpeechReader';
 import {
   fetchDrafts,
   fetchLiveScores,
@@ -19,6 +21,11 @@ import {
   getSourceHost,
   sanitizeHttpUrl,
 } from './lib/firebaseRtdb';
+import {
+  AppLanguage,
+  applyGoogleTranslateLanguage,
+  getSavedLanguage,
+} from './lib/shareAndSpeech';
 import {
   Article,
   CricketMatch,
@@ -63,6 +70,39 @@ function matchesWbRegion(article: Article, wbRegion: WBRegionFilter): boolean {
   return false;
 }
 
+function jobToArticle(job: JobListing): Article {
+  const safeUrl = sanitizeHttpUrl(job.applyUrl);
+  const highlights: string[] = [];
+  if (job.organization) highlights.push(`Organization: ${job.organization}`);
+  if (job.department) highlights.push(`Department: ${job.department}`);
+  if (job.location) highlights.push(`Location: ${job.location}`);
+  if (job.qualification) highlights.push(`Eligibility: ${job.qualification}`);
+  if (job.vacancies) highlights.push(`Vacancies: ${job.vacancies}`);
+  if (job.salaryRange) highlights.push(`Compensation: ${job.salaryRange}`);
+  if (job.lastDate) highlights.push(`Last Date: ${formatShortDate(job.lastDate)}`);
+
+  return {
+    id: job.id,
+    slug: job.id,
+    headline: job.title,
+    summary: job.summary,
+    category: 'India',
+    displayCategory: job.rawCategory || job.category || 'Jobs',
+    externalLink: safeUrl,
+    author: getSourceHost(safeUrl) ?? 'QuickNews IN Jobs Desk',
+    location: job.location || 'India',
+    publishedAt: job.postedAt,
+    readingTimeMinutes: 0,
+    imageUrl: job.imageUrl,
+    graphicVariant: 'economy',
+    graphicLabel: job.rawCategory || job.category || 'Jobs',
+    highlights,
+    body: job.summary ? [job.summary] : [],
+    isJob: true,
+    source: job.source,
+  };
+}
+
 export default function App() {
   const [topNewsArticles, setTopNewsArticles] = useState<Article[]>([]);
   const [wbArticles, setWbArticles] = useState<Article[]>([]);
@@ -84,9 +124,18 @@ export default function App() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const [activeLegalPage, setActiveLegalPage] = useState<LegalPageId | null>(null);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [language, setLanguage] = useState<AppLanguage>(() => getSavedLanguage());
   const isMountedRef = useRef(true);
+
+  const { speakingId, isSupported: isSpeechSupported, toggleSpeak } = useSpeechReader(language);
+
+  const handleChangeLanguage = useCallback((nextLang: AppLanguage) => {
+    setLanguage(nextLang);
+    applyGoogleTranslateLanguage(nextLang);
+  }, []);
 
   // Sync light/dark theme class on <html> and persist user preference.
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -192,43 +241,71 @@ export default function App() {
     return combined;
   }, [topNewsArticles, wbArticles]);
 
-  // Filter stories by active category, WB sub-region, and search query.
+  // Deduplicated pool across ALL sections (Top News, WB, Global, Jobs) for real-time public search.
+  const allSearchableArticles = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Article[] = [];
+    for (const article of [
+      ...topNewsArticles,
+      ...wbArticles,
+      ...globalArticles,
+      ...jobs.map(jobToArticle),
+    ]) {
+      const key = article.externalLink || article.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(article);
+    }
+    return combined;
+  }, [topNewsArticles, wbArticles, globalArticles, jobs]);
+
+  // Filter stories by active category, WB sub-region, and cross-category real-time search query.
   const filteredArticles = useMemo(() => {
     if (activeCategory === 'Jobs') return [];
     const query = searchQuery.trim().toLowerCase();
 
-    let sourceList: Article[];
-    if (activeCategory === 'Top News') {
-      sourceList = topNewsArticles;
-    } else if (activeCategory === 'WB') {
-      sourceList = wbArticles.filter((article) => matchesWbRegion(article, wbRegion));
-    } else if (activeCategory === 'Global') {
-      sourceList = globalArticles;
-    } else {
-      const target = activeCategory.toLowerCase();
-      sourceList = allNewsArticles.filter((article) => {
-        const display = (article.displayCategory ?? '').toLowerCase();
-        return article.category === activeCategory || display.includes(target);
+    if (query) {
+      return allSearchableArticles.filter((article) => {
+        const sourceHost = getSourceHost(article.externalLink) ?? '';
+        return (
+          article.headline.toLowerCase().includes(query) ||
+          article.summary.toLowerCase().includes(query) ||
+          article.category.toLowerCase().includes(query) ||
+          (article.displayCategory ?? '').toLowerCase().includes(query) ||
+          (article.isJob &&
+            query.length >= 2 &&
+            ['job', 'jobs', 'recruitment', 'sarkari', 'vacancy', 'vacancies'].some((k) =>
+              k.includes(query)
+            )) ||
+          article.author.toLowerCase().includes(query) ||
+          sourceHost.toLowerCase().includes(query) ||
+          article.location.toLowerCase().includes(query) ||
+          (article.region ?? '').toLowerCase().includes(query)
+        );
       });
     }
 
-    if (!query) return sourceList;
-    return sourceList.filter((article) => {
-      return (
-        article.headline.toLowerCase().includes(query) ||
-        article.summary.toLowerCase().includes(query) ||
-        article.category.toLowerCase().includes(query) ||
-        (article.displayCategory ?? '').toLowerCase().includes(query) ||
-        article.author.toLowerCase().includes(query) ||
-        article.location.toLowerCase().includes(query) ||
-        (article.region ?? '').toLowerCase().includes(query)
-      );
+    if (activeCategory === 'Top News') {
+      return topNewsArticles;
+    }
+    if (activeCategory === 'WB') {
+      return wbArticles.filter((article) => matchesWbRegion(article, wbRegion));
+    }
+    if (activeCategory === 'Global') {
+      return globalArticles;
+    }
+
+    const target = activeCategory.toLowerCase();
+    return allNewsArticles.filter((article) => {
+      const display = (article.displayCategory ?? '').toLowerCase();
+      return article.category === activeCategory || display.includes(target);
     });
   }, [
     topNewsArticles,
     wbArticles,
     globalArticles,
     allNewsArticles,
+    allSearchableArticles,
     activeCategory,
     wbRegion,
     searchQuery,
@@ -300,36 +377,7 @@ export default function App() {
   };
 
   const handleSelectJob = (job: JobListing) => {
-    const safeUrl = sanitizeHttpUrl(job.applyUrl);
-    const highlights: string[] = [];
-    if (job.organization) highlights.push(`Organization: ${job.organization}`);
-    if (job.department) highlights.push(`Department: ${job.department}`);
-    if (job.location) highlights.push(`Location: ${job.location}`);
-    if (job.qualification) highlights.push(`Eligibility: ${job.qualification}`);
-    if (job.vacancies) highlights.push(`Vacancies: ${job.vacancies}`);
-    if (job.salaryRange) highlights.push(`Compensation: ${job.salaryRange}`);
-    if (job.lastDate) highlights.push(`Last Date: ${formatShortDate(job.lastDate)}`);
-
-    setSelectedArticle({
-      id: job.id,
-      slug: job.id,
-      headline: job.title,
-      summary: job.summary,
-      category: 'India',
-      displayCategory: job.rawCategory || job.category,
-      externalLink: safeUrl,
-      author: getSourceHost(safeUrl) ?? 'QuickNews IN Jobs Desk',
-      location: job.location || 'India',
-      publishedAt: job.postedAt,
-      readingTimeMinutes: 0,
-      imageUrl: job.imageUrl,
-      graphicVariant: 'economy',
-      graphicLabel: job.rawCategory || job.category,
-      highlights,
-      body: job.summary ? [job.summary] : [],
-      isJob: true,
-      source: job.source,
-    });
+    setSelectedArticle(jobToArticle(job));
   };
 
   const renderSidebarHeadline = (story: Article, idx: number, compact = false) => {
@@ -379,6 +427,8 @@ export default function App() {
             return !prev;
           });
         }}
+        language={language}
+        onChangeLanguage={handleChangeLanguage}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
       />
@@ -489,7 +539,7 @@ export default function App() {
         ) : (
           <>
             {/* Dedicated West Bengal Desk Filter Header */}
-            {activeCategory === 'WB' && (
+            {activeCategory === 'WB' && !searchQuery.trim() && (
               <section
                 aria-label="West Bengal desk header"
                 className="bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-5 sm:p-6 mb-7"
@@ -549,7 +599,7 @@ export default function App() {
             )}
 
             {/* Dedicated Global / World Desk Header */}
-            {activeCategory === 'Global' && (
+            {activeCategory === 'Global' && !searchQuery.trim() && (
               <section
                 aria-label="Global desk header"
                 className="bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-5 sm:p-6 mb-7"
@@ -597,6 +647,10 @@ export default function App() {
                           : undefined
                   }
                   onSelect={setSelectedArticle}
+                  speakingId={speakingId}
+                  isSpeechSupported={isSpeechSupported}
+                  onToggleSpeak={toggleSpeak}
+                  onOpenShareModal={setShareTarget}
                 />
               </section>
             )}
@@ -623,7 +677,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#141413] dark:text-[#f5f4f0]">
                       {searchQuery.trim()
-                        ? 'Search Results'
+                        ? `Search Results for “${searchQuery.trim()}”`
                         : activeCategory === 'Top News'
                           ? "Today's Top Stories"
                           : activeCategory === 'WB'
@@ -730,6 +784,10 @@ export default function App() {
                         key={article.id}
                         article={article}
                         onSelect={setSelectedArticle}
+                        speakingId={speakingId}
+                        isSpeechSupported={isSpeechSupported}
+                        onToggleSpeak={toggleSpeak}
+                        onOpenShareModal={setShareTarget}
                       />
                     ))}
                   </div>
@@ -805,8 +863,15 @@ export default function App() {
           relatedArticles={relatedArticles}
           onClose={() => setSelectedArticle(null)}
           onSelectArticle={setSelectedArticle}
+          speakingId={speakingId}
+          isSpeechSupported={isSpeechSupported}
+          onToggleSpeak={toggleSpeak}
+          onOpenShareModal={setShareTarget}
         />
       )}
+
+      {/* Fallback Share Modal (when Web Share API is unavailable) */}
+      <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       {/* AdSense-Compliant Legal & Info Modal */}
       <LegalModal
