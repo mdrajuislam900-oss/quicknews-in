@@ -24,15 +24,33 @@ export type JobCategory = Exclude<JobFilterCategory, 'All Jobs'>;
 
 export type GraphicVariant = 'policy' | 'economy' | 'digital' | 'athletics' | 'culture';
 
+export interface QuickNewsFeedItem {
+  id?: string;
+  headline: string;
+  shortSummary?: string;
+  category?: string;
+  link?: string;
+  pubDate?: string;
+}
+
+export interface QuickNewsPayload {
+  topNews?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  wb?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  jobs?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  updatedAt?: string | null;
+}
+
 export interface Article {
   id: string;
   slug: string;
   headline: string;
   summary: string;
   category: ArticleCategory;
+  displayCategory?: string;
+  externalLink?: string;
   author: string;
   location: string;
-  publishedAt: string; // ISO 8601 timestamp
+  publishedAt: string; // ISO 8601 timestamp or RSS date string
   readingTimeMinutes: number;
   imageUrl?: string;
   imageCaption?: string;
@@ -55,13 +73,14 @@ export interface DraftArticle extends Omit<Article, 'publishedAt' | 'featured'> 
 export interface JobListing {
   id: string;
   title: string;
-  organization: string;
+  organization?: string;
   department?: string;
   category: JobCategory;
-  location: string;
-  qualification: string;
-  postedAt: string; // ISO 8601 timestamp
-  lastDate: string; // ISO 8601 date string (YYYY-MM-DD)
+  rawCategory?: string;
+  location?: string;
+  qualification?: string;
+  postedAt: string; // ISO 8601 timestamp or RSS date string
+  lastDate?: string; // ISO 8601 date string (YYYY-MM-DD)
   vacancies?: string;
   salaryRange?: string;
   applyUrl: string;

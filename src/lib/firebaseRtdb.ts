@@ -16,7 +16,21 @@
 import { INITIAL_DRAFTS, SAMPLE_ARTICLES } from '../data/sampleArticles';
 import { SAMPLE_JOBS } from '../data/sampleJobs';
 import { SAMPLE_SCORES } from '../data/sampleScores';
-import { Article, CricketMatch, DraftArticle, JobListing } from '../types/news';
+import {
+  Article,
+  ArticleCategory,
+  CricketMatch,
+  DraftArticle,
+  GraphicVariant,
+  JobCategory,
+  JobListing,
+  QuickNewsFeedItem,
+  QuickNewsPayload,
+  WBRegionFilter,
+} from '../types/news';
+
+export const QUICKNEWS_FEED_URL =
+  'https://quicknews-in-default-rtdb.asia-southeast1.firebasedatabase.app/quicknews.json';
 
 const LOCAL_PUBLISHED_KEY = 'bharat-pulse-published-articles-v1';
 const LOCAL_DRAFTS_KEY = 'bharat-pulse-drafts-v1';
@@ -85,6 +99,246 @@ function saveLocalDrafts(drafts: DraftArticle[]): void {
   } catch {
     // Ignore storage quota errors.
   }
+}
+
+export function sanitizeHttpUrl(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function getSourceHost(url?: string): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    return null;
+  }
+}
+
+function getQuickNewsFeedEndpoint(): string {
+  if (isFirebaseConfigured()) {
+    return buildRtdbUrl('quicknews');
+  }
+  return QUICKNEWS_FEED_URL;
+}
+
+function toFeedItemList(raw: unknown): QuickNewsFeedItem[] {
+  if (!raw) return [];
+  const entries = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+
+  return entries.filter((item): item is QuickNewsFeedItem => {
+    if (!item || typeof item !== 'object') return false;
+    const candidate = item as QuickNewsFeedItem;
+    return typeof candidate.headline === 'string' && candidate.headline.trim().length > 0;
+  });
+}
+
+function createSlug(text: string, fallback: string): string {
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 72);
+  return slug || fallback;
+}
+
+function mapArticleCategory(rawCategory: string | undefined, section: 'topNews' | 'wb'): ArticleCategory {
+  if (section === 'wb') return 'WB';
+  const normalized = (rawCategory ?? '').trim().toLowerCase();
+  if (normalized.includes('wb') || normalized.includes('west bengal') || normalized.includes('kolkata') || normalized.includes('bengal')) {
+    return 'WB';
+  }
+  if (normalized.includes('politic') || normalized.includes('election') || normalized.includes('parliament')) {
+    return 'Politics';
+  }
+  if (normalized.includes('tech') || normalized.includes('ai') || normalized.includes('gadget') || normalized.includes('cyber')) {
+    return 'Tech';
+  }
+  if (normalized.includes('sport') || normalized.includes('cricket') || normalized.includes('ipl') || normalized.includes('football')) {
+    return 'Sports';
+  }
+  if (normalized.includes('business') || normalized.includes('econom') || normalized.includes('market') || normalized.includes('finance')) {
+    return 'Business';
+  }
+  if (normalized.includes('entertain') || normalized.includes('bollywood') || normalized.includes('cinema') || normalized.includes('movie')) {
+    return 'Entertainment';
+  }
+  return 'India';
+}
+
+function mapGraphicVariant(category: ArticleCategory): GraphicVariant {
+  switch (category) {
+    case 'Tech':
+      return 'digital';
+    case 'Sports':
+      return 'athletics';
+    case 'Business':
+      return 'economy';
+    case 'Entertainment':
+      return 'culture';
+    case 'WB':
+    case 'India':
+    case 'Politics':
+    default:
+      return 'policy';
+  }
+}
+
+function inferWbRegion(headline: string, summary: string): Exclude<WBRegionFilter, 'All WB'> | undefined {
+  const text = `${headline} ${summary}`.toLowerCase();
+  if (text.includes('malda')) return 'Malda';
+  if (text.includes('siliguri') || text.includes('darjeeling') || text.includes('jalpaiguri') || text.includes('north bengal') || text.includes('cooch behar')) {
+    return 'North Bengal';
+  }
+  if (text.includes('kolkata') || text.includes('howrah') || text.includes('salt lake') || text.includes('jadavpur')) {
+    return 'Kolkata';
+  }
+  if (text.includes('power') || text.includes('wbsedcl') || text.includes('electric') || text.includes('water') || text.includes('metro') || text.includes('civic') || text.includes('traffic')) {
+    return 'Civic & Power';
+  }
+  return undefined;
+}
+
+function mapJobCategory(rawCategory: string | undefined, headline: string, summary: string): JobCategory {
+  const text = `${rawCategory ?? ''} ${headline} ${summary}`.toLowerCase();
+  if (text.includes('private') || text.includes('corporate') || text.includes('it job') || text.includes('software')) {
+    return 'Private';
+  }
+  if (text.includes('field') || text.includes('operator') || text.includes('lineman') || text.includes('technician') || text.includes('driver') || text.includes('ops')) {
+    return 'Field & Ops';
+  }
+  return 'Govt/PSU';
+}
+
+function sortItemsByDate<T extends { publishedAt?: string; postedAt?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const rawA = a.publishedAt ?? a.postedAt ?? '';
+    const rawB = b.publishedAt ?? b.postedAt ?? '';
+    const timeA = Date.parse(rawA);
+    const timeB = Date.parse(rawB);
+    const validA = Number.isNaN(timeA) ? 0 : timeA;
+    const validB = Number.isNaN(timeB) ? 0 : timeB;
+    return validB - validA;
+  });
+}
+
+function normalizeFeedArticle(
+  item: QuickNewsFeedItem,
+  index: number,
+  section: 'topNews' | 'wb'
+): Article {
+  const headline = item.headline.trim();
+  const summary = (item.shortSummary ?? '').trim();
+  const category = mapArticleCategory(item.category, section);
+  const rawCategory = (item.category ?? '').trim();
+  const displayCategory = rawCategory || (section === 'wb' ? 'WB' : 'Top News');
+  const externalLink = sanitizeHttpUrl(item.link);
+  const id = (item.id ?? '').trim() || `${section}-${index}`;
+  const publishedAt = (item.pubDate ?? '').trim();
+  const wbRegion = section === 'wb' || category === 'WB' ? inferWbRegion(headline, summary) : undefined;
+
+  return {
+    id,
+    slug: createSlug(headline, id),
+    headline,
+    summary,
+    category,
+    displayCategory,
+    externalLink,
+    author: getSourceHost(externalLink) ?? 'QuickNews IN Desk',
+    location: wbRegion ?? (section === 'wb' ? 'West Bengal' : 'India'),
+    publishedAt,
+    readingTimeMinutes: 0,
+    graphicVariant: mapGraphicVariant(category),
+    graphicLabel: displayCategory,
+    highlights: [],
+    body: summary ? [summary] : [],
+    featured: index === 0,
+    isTopStory: section === 'topNews',
+    region: wbRegion,
+    source: 'firebase',
+  };
+}
+
+function normalizeFeedJob(item: QuickNewsFeedItem, index: number): JobListing {
+  const title = item.headline.trim();
+  const summary = (item.shortSummary ?? '').trim();
+  const rawCategory = (item.category ?? '').trim();
+  const applyUrl = sanitizeHttpUrl(item.link) ?? '';
+  const id = (item.id ?? '').trim() || `job-${index}`;
+
+  return {
+    id,
+    title,
+    category: mapJobCategory(rawCategory, title, summary),
+    rawCategory: rawCategory || 'Government Jobs',
+    postedAt: (item.pubDate ?? '').trim(),
+    applyUrl,
+    summary,
+    source: 'firebase',
+  };
+}
+
+export interface FetchQuickNewsResult {
+  topNews: Article[];
+  wb: Article[];
+  jobs: JobListing[];
+  updatedAt: string | null;
+}
+
+/**
+ * Fetches live Top News, West Bengal news, and Jobs directly from Firebase RTDB `/quicknews.json`.
+ * Does NOT fall back to dummy/mock data on error so the UI can show honest loading/error/empty states.
+ */
+export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
+  const response = await fetch(getQuickNewsFeedEndpoint(), {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Unable to reach live news feed (HTTP ${response.status}).`);
+  }
+
+  const payload = (await response.json()) as QuickNewsPayload | null;
+  if (!payload || typeof payload !== 'object') {
+    return {
+      topNews: [],
+      wb: [],
+      jobs: [],
+      updatedAt: null,
+    };
+  }
+
+  const topNews = sortItemsByDate(
+    toFeedItemList(payload.topNews).map((item, idx) => normalizeFeedArticle(item, idx, 'topNews'))
+  );
+  const wb = sortItemsByDate(
+    toFeedItemList(payload.wb).map((item, idx) => normalizeFeedArticle(item, idx, 'wb'))
+  );
+  const jobs = sortItemsByDate(
+    toFeedItemList(payload.jobs).map((item, idx) => normalizeFeedJob(item, idx))
+  );
+  const updatedAt = typeof payload.updatedAt === 'string' && payload.updatedAt.trim()
+    ? payload.updatedAt.trim()
+    : null;
+
+  return { topNews, wb, jobs, updatedAt };
 }
 
 export interface FetchArticlesResult {
@@ -361,6 +615,32 @@ export function formatRelativeTime(isoString: string): string {
     month: 'short',
     year: 'numeric',
   });
+}
+
+/**
+ * Formats an RSS or ISO `pubDate` string safely for live newsroom cards.
+ * Returns a relative timestamp for stories under 24 hours, IST date for older entries,
+ * or the raw text if the date string is non-standard.
+ */
+export function formatPubDate(dateString?: string): string {
+  const trimmed = (dateString ?? '').trim();
+  if (!trimmed) return '';
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) return trimmed;
+
+  const diffMs = Date.now() - timestamp;
+  if (diffMs >= 0 && diffMs < 24 * 60 * 60 * 1000) {
+    return formatRelativeTime(trimmed);
+  }
+
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  }).format(new Date(timestamp));
 }
 
 /**

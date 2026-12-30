@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDraftDrawer } from './components/AdminDraftDrawer';
 import { AdSlot } from './components/AdSlot';
 import { ArticleCard } from './components/ArticleCard';
@@ -10,11 +11,10 @@ import { HeroStory } from './components/HeroStory';
 import { JobsBoard } from './components/JobsBoard';
 import { LegalModal, LegalPageId } from './components/LegalModal';
 import {
-  fetchArticles,
   fetchDrafts,
-  fetchJobs,
   fetchLiveScores,
-  formatRelativeTime,
+  fetchQuickNewsFeed,
+  formatPubDate,
 } from './lib/firebaseRtdb';
 import {
   Article,
@@ -26,12 +26,51 @@ import {
   WBRegionFilter,
 } from './types/news';
 
+function matchesWbRegion(article: Article, wbRegion: WBRegionFilter): boolean {
+  if (wbRegion === 'All WB') return true;
+  if (article.region === wbRegion) return true;
+  const haystack = `${article.headline} ${article.summary} ${article.location}`.toLowerCase();
+  if (wbRegion === 'Kolkata') {
+    return haystack.includes('kolkata') || haystack.includes('howrah') || haystack.includes('salt lake');
+  }
+  if (wbRegion === 'North Bengal') {
+    return (
+      haystack.includes('north bengal') ||
+      haystack.includes('siliguri') ||
+      haystack.includes('darjeeling') ||
+      haystack.includes('jalpaiguri') ||
+      haystack.includes('malda') ||
+      haystack.includes('cooch behar')
+    );
+  }
+  if (wbRegion === 'Malda') {
+    return haystack.includes('malda');
+  }
+  if (wbRegion === 'Civic & Power') {
+    return (
+      haystack.includes('power') ||
+      haystack.includes('wbsedcl') ||
+      haystack.includes('electric') ||
+      haystack.includes('water') ||
+      haystack.includes('metro') ||
+      haystack.includes('civic') ||
+      haystack.includes('traffic')
+    );
+  }
+  return false;
+}
+
 export default function App() {
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [topNewsArticles, setTopNewsArticles] = useState<Article[]>([]);
+  const [wbArticles, setWbArticles] = useState<Article[]>([]);
   const [jobs, setJobs] = useState<JobListing[]>([]);
+  const [feedUpdatedAt, setFeedUpdatedAt] = useState<string | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
+
   const [liveScores, setLiveScores] = useState<CricketMatch[]>([]);
   const [drafts, setDrafts] = useState<DraftArticle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<NewsCategory>('Top News');
   const [wbRegion, setWbRegion] = useState<WBRegionFilter>('All WB');
@@ -41,6 +80,7 @@ export default function App() {
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
   const [activeLegalPage, setActiveLegalPage] = useState<LegalPageId | null>(null);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const isMountedRef = useRef(true);
 
   // Sync light/dark theme class on <html> and persist user preference.
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -57,87 +97,120 @@ export default function App() {
     }
   }, [isDark]);
 
-  // Load articles (/articles), jobs (/jobs), live_scores (/live_scores), and drafts (/drafts) from Firebase RTDB with fallback.
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      const [articleRes, jobRes, scoreRes, draftRes] = await Promise.all([
-        fetchArticles(),
-        fetchJobs(),
-        fetchLiveScores(),
-        fetchDrafts(),
-      ]);
-      if (!active) return;
-      setArticles(articleRes.articles);
-      setJobs(jobRes.jobs);
-      setLiveScores(scoreRes.matches);
-      setDrafts(draftRes.drafts);
-      setIsLoading(false);
+  const loadFeed = useCallback(async (isInitial = false) => {
+    if (isInitial) {
+      setIsLoading(true);
+    } else {
+      setIsRefreshing(true);
+    }
+    setFeedError(null);
 
-      // Deep-link support when shared URLs include ?story=slug
-      const storySlug = new URLSearchParams(window.location.search).get('story');
-      if (storySlug) {
-        const match = articleRes.articles.find((a) => a.slug === storySlug);
-        if (match) setSelectedArticle(match);
+    try {
+      const feed = await fetchQuickNewsFeed();
+      if (!isMountedRef.current) return;
+      setTopNewsArticles(feed.topNews);
+      setWbArticles(feed.wb);
+      setJobs(feed.jobs);
+      setFeedUpdatedAt(feed.updatedAt);
+
+      if (isInitial) {
+        const storySlug = new URLSearchParams(window.location.search).get('story');
+        if (storySlug) {
+          const allItems = [...feed.topNews, ...feed.wb];
+          const match = allItems.find((a) => a.slug === storySlug);
+          if (match && !match.externalLink) {
+            setSelectedArticle(match);
+          }
+        }
+      }
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to load the latest news from the live feed.';
+      setFeedError(message);
+    } finally {
+      if (isMountedRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
       }
     }
-    load();
-    return () => {
-      active = false;
-    };
   }, []);
 
-  // Sort strictly by latest timestamp so Top News & every desk stay current.
-  const sortedArticles = useMemo(() => {
-    return [...articles].sort(
-      (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-    );
-  }, [articles]);
+  // Load live news/jobs from Firebase RTDB /quicknews.json along with scores & drafts.
+  useEffect(() => {
+    isMountedRef.current = true;
+    loadFeed(true);
+
+    Promise.allSettled([fetchLiveScores(), fetchDrafts()]).then(([scoreResult, draftResult]) => {
+      if (!isMountedRef.current) return;
+      if (scoreResult.status === 'fulfilled') {
+        setLiveScores(scoreResult.value.matches);
+      }
+      if (draftResult.status === 'fulfilled') {
+        setDrafts(draftResult.value.drafts);
+      }
+    });
+
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [loadFeed]);
+
+  // Deduplicated pool across Top News and WB for cross-category tabs.
+  const allNewsArticles = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Article[] = [];
+    for (const article of [...topNewsArticles, ...wbArticles]) {
+      const key = article.externalLink || article.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(article);
+    }
+    return combined;
+  }, [topNewsArticles, wbArticles]);
 
   // Filter stories by active category, WB sub-region, and search query.
   const filteredArticles = useMemo(() => {
     if (activeCategory === 'Jobs') return [];
     const query = searchQuery.trim().toLowerCase();
 
-    return sortedArticles.filter((article) => {
-      if (activeCategory === 'WB') {
-        if (article.category !== 'WB') return false;
-        if (wbRegion !== 'All WB') {
-          const matchesRegion =
-            article.region === wbRegion ||
-            article.location.toLowerCase().includes(wbRegion.toLowerCase()) ||
-            (wbRegion === 'North Bengal' &&
-              (article.location.toLowerCase().includes('malda') ||
-                article.location.toLowerCase().includes('siliguri')));
-          if (!matchesRegion) return false;
-        }
-      } else if (activeCategory !== 'Top News') {
-        if (article.category !== activeCategory) return false;
-      }
+    let sourceList: Article[];
+    if (activeCategory === 'Top News') {
+      sourceList = topNewsArticles;
+    } else if (activeCategory === 'WB') {
+      sourceList = wbArticles.filter((article) => matchesWbRegion(article, wbRegion));
+    } else {
+      const target = activeCategory.toLowerCase();
+      sourceList = allNewsArticles.filter((article) => {
+        const display = (article.displayCategory ?? '').toLowerCase();
+        return article.category === activeCategory || display.includes(target);
+      });
+    }
 
-      if (!query) return true;
+    if (!query) return sourceList;
+    return sourceList.filter((article) => {
       return (
         article.headline.toLowerCase().includes(query) ||
         article.summary.toLowerCase().includes(query) ||
         article.category.toLowerCase().includes(query) ||
+        (article.displayCategory ?? '').toLowerCase().includes(query) ||
         article.author.toLowerCase().includes(query) ||
         article.location.toLowerCase().includes(query) ||
         (article.region ?? '').toLowerCase().includes(query)
       );
     });
-  }, [sortedArticles, activeCategory, wbRegion, searchQuery]);
+  }, [topNewsArticles, wbArticles, allNewsArticles, activeCategory, wbRegion, searchQuery]);
 
-  // Hero story displays on Top News (latest breaking) and WB (lead state story) when not searching.
+  // Hero story displays on Top News and WB when not searching.
   const showHero =
     !searchQuery.trim() && (activeCategory === 'Top News' || activeCategory === 'WB');
 
   const heroArticle = useMemo(() => {
     if (!showHero || filteredArticles.length === 0) return null;
-    if (activeCategory === 'Top News') {
-      return filteredArticles.find((a) => a.featured) ?? filteredArticles[0];
-    }
     return filteredArticles[0];
-  }, [showHero, activeCategory, filteredArticles]);
+  }, [showHero, filteredArticles]);
 
   const gridArticles = useMemo(() => {
     if (!heroArticle) return filteredArticles;
@@ -145,19 +218,24 @@ export default function App() {
   }, [filteredArticles, heroArticle]);
 
   const mostReadArticles = useMemo(() => {
-    return sortedArticles.slice(0, 5);
-  }, [sortedArticles]);
+    return topNewsArticles.length > 0 ? topNewsArticles.slice(0, 5) : wbArticles.slice(0, 5);
+  }, [topNewsArticles, wbArticles]);
 
   const relatedArticles = useMemo(() => {
     if (!selectedArticle) return [];
-    const sameCategory = sortedArticles.filter(
+    const sameCategory = allNewsArticles.filter(
       (a) => a.id !== selectedArticle.id && a.category === selectedArticle.category
     );
-    const others = sortedArticles.filter(
+    const others = allNewsArticles.filter(
       (a) => a.id !== selectedArticle.id && a.category !== selectedArticle.category
     );
     return [...sameCategory, ...others].slice(0, 2);
-  }, [sortedArticles, selectedArticle]);
+  }, [allNewsArticles, selectedArticle]);
+
+  const updatedLabel = useMemo(
+    () => (feedUpdatedAt ? formatPubDate(feedUpdatedAt) : ''),
+    [feedUpdatedAt]
+  );
 
   const handleSelectCategory = (category: NewsCategory) => {
     setActiveCategory(category);
@@ -167,8 +245,69 @@ export default function App() {
   };
 
   const handleDraftPublished = (publishedArticle: Article, draftId: string) => {
-    setArticles((prev) => [publishedArticle, ...prev.filter((a) => a.id !== publishedArticle.id)]);
+    if (publishedArticle.category === 'WB') {
+      setWbArticles((prev) => [
+        publishedArticle,
+        ...prev.filter((a) => a.id !== publishedArticle.id),
+      ]);
+    }
+    setTopNewsArticles((prev) => [
+      publishedArticle,
+      ...prev.filter((a) => a.id !== publishedArticle.id),
+    ]);
     setDrafts((prev) => prev.filter((d) => d.id !== draftId));
+  };
+
+  const renderSidebarHeadline = (story: Article, idx: number, compact = false) => {
+    const label = story.displayCategory ?? story.category;
+    const dateLabel = formatPubDate(story.publishedAt);
+    const inner = (
+      <>
+        <span
+          className={`font-serif font-bold text-[#dc2626] dark:text-[#fb923c] tabular-nums shrink-0 leading-snug ${
+            compact ? 'text-base w-4' : 'text-lg w-5'
+          }`}
+        >
+          {idx + 1}
+        </span>
+        <div className="min-w-0">
+          <p
+            className={`font-serif font-bold leading-snug text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors line-clamp-2 ${
+              compact ? 'text-[14px]' : 'text-[14.5px]'
+            }`}
+          >
+            {story.headline}
+          </p>
+          <p className="mt-1 text-[11px] text-[#696660] dark:text-[#98958d]">
+            {label}
+            {dateLabel ? ` · ${dateLabel}` : ''}
+          </p>
+        </div>
+      </>
+    );
+
+    if (story.externalLink) {
+      return (
+        <a
+          href={story.externalLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+        >
+          {inner}
+        </a>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => setSelectedArticle(story)}
+        className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+      >
+        {inner}
+      </button>
+    );
   };
 
   return (
@@ -211,7 +350,7 @@ export default function App() {
       {/* Main Newsroom Layout */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
         {isLoading ? (
-          <div className="space-y-8 animate-pulse" aria-label="Loading newsroom">
+          <div className="space-y-8 animate-pulse" aria-label="Loading live newsroom">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
               <div className="lg:col-span-7 aspect-[16/9] bg-[#e8e5dd] dark:bg-[#1e1d1a]" />
               <div className="lg:col-span-5 space-y-4 py-2">
@@ -231,6 +370,31 @@ export default function App() {
               ))}
             </div>
           </div>
+        ) : feedError ? (
+          <section
+            role="alert"
+            className="max-w-2xl mx-auto my-12 bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-8 sm:p-10 text-center"
+          >
+            <AlertCircle className="w-10 h-10 text-[#dc2626] dark:text-[#fb923c] mx-auto mb-4" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#141413] dark:text-[#f5f4f0]">
+              Unable to load live headlines
+            </h1>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#4f4d47] dark:text-[#bdbab2]">
+              {feedError}
+            </p>
+            <p className="mt-1.5 text-xs text-[#696660] dark:text-[#98958d]">
+              Please check your connection or try refreshing the feed.
+            </p>
+            <button
+              type="button"
+              onClick={() => loadFeed(false)}
+              disabled={isRefreshing}
+              className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white bg-gradient-to-r from-[#dc2626] to-[#ea580c] hover:from-[#b91c1c] hover:to-[#c2410c] transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? 'Retrying…' : 'Retry'}</span>
+            </button>
+          </section>
         ) : activeCategory === 'Jobs' ? (
           /* Dedicated Jobs & Recruitment Board + Desktop Sticky Sidebar */
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-9">
@@ -239,39 +403,27 @@ export default function App() {
                 jobs={jobs}
                 searchQuery={searchQuery}
                 onClearGlobalSearch={() => setSearchQuery('')}
+                onRefresh={() => loadFeed(false)}
+                isRefreshing={isRefreshing}
               />
             </div>
 
             <aside className="xl:col-span-3 space-y-8">
               <div className="xl:sticky xl:top-40 space-y-8">
-                <section aria-label="Latest headlines">
-                  <h2 className="font-serif text-lg font-bold pb-2.5 mb-4 border-b-2 border-[#141413] dark:border-[#f2f1ed] text-[#141413] dark:text-[#f5f4f0]">
-                    Top Headlines
-                  </h2>
-                  <ol className="divide-y divide-[#e4e1d9] dark:divide-[#2a2925]">
-                    {mostReadArticles.slice(0, 4).map((story, idx) => (
-                      <li key={story.id} className="py-3 first:pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedArticle(story)}
-                          className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
-                        >
-                          <span className="font-serif text-base font-bold text-[#dc2626] dark:text-[#fb923c] tabular-nums w-4 shrink-0 leading-snug">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-serif text-[14px] font-bold leading-snug text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors line-clamp-2">
-                              {story.headline}
-                            </p>
-                            <p className="mt-1 text-[11px] text-[#696660] dark:text-[#98958d]">
-                              {story.category} · {formatRelativeTime(story.publishedAt)}
-                            </p>
-                          </div>
-                        </button>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
+                {mostReadArticles.length > 0 && (
+                  <section aria-label="Latest headlines">
+                    <h2 className="font-serif text-lg font-bold pb-2.5 mb-4 border-b-2 border-[#141413] dark:border-[#f2f1ed] text-[#141413] dark:text-[#f5f4f0]">
+                      Top Headlines
+                    </h2>
+                    <ol className="divide-y divide-[#e4e1d9] dark:divide-[#2a2925]">
+                      {mostReadArticles.slice(0, 4).map((story, idx) => (
+                        <li key={story.id} className="py-3 first:pt-1">
+                          {renderSidebarHeadline(story, idx, true)}
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
 
                 <AdSlot
                   variant="sidebar-rectangle"
@@ -302,6 +454,16 @@ export default function App() {
                       Statewide Reports &amp; Regional Dispatches
                     </h2>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => loadFeed(false)}
+                    disabled={isRefreshing}
+                    className="inline-flex items-center gap-1.5 self-start md:self-auto px-3 py-1.5 text-[11px] font-semibold text-[#3f3d38] dark:text-[#d2cfc7] bg-[#f6f5f1] dark:bg-[#1c1b18] border border-[#ddd9ce] dark:border-[#32302b] hover:border-[#dc2626] dark:hover:border-[#fb923c] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
                 </div>
 
                 <div
@@ -376,31 +538,77 @@ export default function App() {
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-medium text-[#5a5853] dark:text-[#a8a59e] tabular-nums whitespace-nowrap">
-                    {gridArticles.length} {gridArticles.length === 1 ? 'story' : 'stories'}
-                  </span>
-                </div>
 
-                {gridArticles.length === 0 ? (
-                  <div className="py-16 text-center bg-white dark:bg-[#141412] border border-dashed border-[#d5d1c6] dark:border-[#32302b]">
-                    <p className="font-serif text-xl text-[#141413] dark:text-[#f2f1ed]">
-                      No stories matched your filter.
-                    </p>
-                    <p className="mt-2 text-sm text-[#5a5853] dark:text-[#a8a59e]">
-                      Try another keyword or switch back to Top News.
-                    </p>
+                  <div className="flex items-center gap-3 text-xs font-medium text-[#5a5853] dark:text-[#a8a59e]">
+                    {updatedLabel && activeCategory === 'Top News' && (
+                      <span className="tabular-nums hidden sm:inline">
+                        Updated {updatedLabel}
+                      </span>
+                    )}
+                    <span className="tabular-nums whitespace-nowrap">
+                      {filteredArticles.length}{' '}
+                      {filteredArticles.length === 1 ? 'story' : 'stories'}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveCategory('Top News');
-                        setWbRegion('All WB');
-                        setSearchQuery('');
-                      }}
-                      className="mt-5 px-4 py-2 text-xs font-semibold text-white bg-[#dc2626] hover:bg-[#b91c1c] transition-colors cursor-pointer"
+                      onClick={() => loadFeed(false)}
+                      disabled={isRefreshing}
+                      title="Refresh live feed"
+                      aria-label="Refresh live feed"
+                      className="p-1 text-[#5a5853] hover:text-[#dc2626] dark:text-[#a8a59e] dark:hover:text-[#fb923c] transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      Reset Filters
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
                     </button>
                   </div>
+                </div>
+
+                {filteredArticles.length === 0 ? (
+                  <div className="py-16 px-6 text-center bg-white dark:bg-[#141412] border border-dashed border-[#d5d1c6] dark:border-[#32302b]">
+                    <p className="font-serif text-xl text-[#141413] dark:text-[#f2f1ed]">
+                      {searchQuery.trim()
+                        ? 'No stories matched your search.'
+                        : activeCategory === 'Top News'
+                          ? 'No live stories available right now.'
+                          : activeCategory === 'WB' && wbRegion === 'All WB'
+                            ? 'No West Bengal updates available right now.'
+                            : `No live ${activeCategory} stories in the current feed.`}
+                    </p>
+                    <p className="mt-2 text-sm text-[#5a5853] dark:text-[#a8a59e]">
+                      {searchQuery.trim() || wbRegion !== 'All WB'
+                        ? 'Try another keyword or reset your filters.'
+                        : 'Refresh to check for the latest updates or browse Top News.'}
+                    </p>
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                      {(searchQuery.trim() ||
+                        activeCategory !== 'Top News' ||
+                        wbRegion !== 'All WB') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCategory('Top News');
+                            setWbRegion('All WB');
+                            setSearchQuery('');
+                          }}
+                          className="px-4 py-2 text-xs font-semibold text-white bg-[#dc2626] hover:bg-[#b91c1c] transition-colors cursor-pointer"
+                        >
+                          {activeCategory === 'Top News' ? 'Reset Filters' : 'View Top News'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => loadFeed(false)}
+                        disabled={isRefreshing}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#141413] dark:text-[#f5f4f0] bg-[#f4f2ec] dark:bg-[#1f1e1b] border border-[#ddd9ce] dark:border-[#34322d] hover:border-[#dc2626] dark:hover:border-[#fb923c] transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                        <span>Refresh Feed</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : gridArticles.length === 0 ? (
+                  <p className="text-sm text-[#5a5853] dark:text-[#a8a59e] py-4">
+                    More headlines will appear here as the live feed updates.
+                  </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                     {gridArticles.map((article) => (
@@ -417,34 +625,20 @@ export default function App() {
               {/* Desktop Sticky Sidebar: Most Read + Quick Jobs Promo + AdSense Rectangle */}
               <aside className="xl:col-span-3 space-y-8">
                 <div className="xl:sticky xl:top-40 space-y-7">
-                  <section aria-label="Most read">
-                    <h2 className="font-serif text-lg font-bold pb-2.5 mb-4 border-b-2 border-[#141413] dark:border-[#f2f1ed] text-[#141413] dark:text-[#f5f4f0]">
-                      Most Read
-                    </h2>
-                    <ol className="divide-y divide-[#e4e1d9] dark:divide-[#2a2925]">
-                      {mostReadArticles.map((story, idx) => (
-                        <li key={story.id} className="py-3 first:pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedArticle(story)}
-                            className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
-                          >
-                            <span className="font-serif text-lg font-bold text-[#dc2626] dark:text-[#fb923c] tabular-nums w-5 shrink-0 leading-snug">
-                              {idx + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="font-serif text-[14.5px] font-bold leading-snug text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors line-clamp-2">
-                                {story.headline}
-                              </p>
-                              <p className="mt-1 text-[11px] text-[#696660] dark:text-[#98958d]">
-                                {story.category} · {formatRelativeTime(story.publishedAt)}
-                              </p>
-                            </div>
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
+                  {mostReadArticles.length > 0 && (
+                    <section aria-label="Most read">
+                      <h2 className="font-serif text-lg font-bold pb-2.5 mb-4 border-b-2 border-[#141413] dark:border-[#f2f1ed] text-[#141413] dark:text-[#f5f4f0]">
+                        Most Read
+                      </h2>
+                      <ol className="divide-y divide-[#e4e1d9] dark:divide-[#2a2925]">
+                        {mostReadArticles.map((story, idx) => (
+                          <li key={story.id} className="py-3 first:pt-1">
+                            {renderSidebarHeadline(story, idx)}
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
 
                   {/* Compact Latest Jobs Cross-Link */}
                   <section className="bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] p-4">
@@ -453,11 +647,11 @@ export default function App() {
                         Jobs Board
                       </span>
                       <span className="text-[11px] text-[#696660] dark:text-[#98958d] tabular-nums">
-                        {jobs.length} active
+                        {jobs.length} {jobs.length === 1 ? 'update' : 'updates'}
                       </span>
                     </div>
                     <p className="font-serif text-[15px] font-bold leading-snug text-[#141413] dark:text-[#f5f4f0]">
-                      WBPSC, WBSEDCL, Railway &amp; Private Openings
+                      Live Government &amp; Recruitment Updates
                     </p>
                     <button
                       type="button"
@@ -490,7 +684,7 @@ export default function App() {
         draftCount={drafts.length}
       />
 
-      {/* Full Article Distraction-Free Reader */}
+      {/* Full Article Distraction-Free Reader (used for local draft previews) */}
       {selectedArticle && (
         <ArticleReader
           article={selectedArticle}
