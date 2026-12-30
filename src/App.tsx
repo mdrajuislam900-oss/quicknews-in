@@ -1,7 +1,7 @@
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDraftDrawer } from './components/AdminDraftDrawer';
-import { AdSlot } from './components/AdSlot';
+import { AdSlot, HAS_REAL_ADSENSE } from './components/AdSlot';
 import { ArticleCard } from './components/ArticleCard';
 import { ArticleReader } from './components/ArticleReader';
 import { CricketScoreTicker } from './components/CricketScoreTicker';
@@ -357,15 +357,17 @@ export default function App() {
         />
       )}
 
-      {/* Top Leaderboard Ad Slot (Non-Intrusive, AdSense-Ready) */}
-      <div className="border-b border-[#e8e5dd] dark:border-[#22211e] bg-[#f4f2ec] dark:bg-[#121210]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <AdSlot variant="leaderboard" slotId="top-leaderboard-banner" />
+      {/* Top Leaderboard Ad Slot (only rendered when a real AdSense ID is active) */}
+      {HAS_REAL_ADSENSE && (
+        <div className="border-b border-[#e8e5dd] dark:border-[#22211e] bg-[#f4f2ec] dark:bg-[#121210]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
+            <AdSlot variant="leaderboard" slotId="top-leaderboard-banner" />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Newsroom Layout */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-8 sm:pt-5 sm:pb-9">
         {isLoading ? (
           <div className="space-y-8 animate-pulse" aria-label="Loading live newsroom">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -514,7 +516,7 @@ export default function App() {
 
             {/* Featured Hero Story */}
             {heroArticle && (
-              <section aria-label="Featured story" className="mb-9">
+              <section aria-label="Featured story" className="mb-7">
                 <HeroStory
                   article={heroArticle}
                   badgeText={

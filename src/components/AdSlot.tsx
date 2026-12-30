@@ -43,7 +43,7 @@ function isRealAdsenseClientId(clientId: string): boolean {
   return /^ca-pub-\d{10,20}$/.test(clientId);
 }
 
-const HAS_REAL_ADSENSE = isRealAdsenseClientId(RAW_ADSENSE_CLIENT);
+export const HAS_REAL_ADSENSE = isRealAdsenseClientId(RAW_ADSENSE_CLIENT);
 
 function ensureAdsenseScript(clientId: string): void {
   if (typeof document === 'undefined') return;
@@ -72,6 +72,32 @@ export function AdSlot({ variant, slotId, className = '' }: AdSlotProps) {
     }
   }, [slotId]);
 
+  // Avoid rendering awkward blank outline boxes when no live AdSense account is active.
+  if (!HAS_REAL_ADSENSE) {
+    if (variant === 'sidebar-rectangle') {
+      return (
+        <aside
+          aria-label="About QuickNews IN"
+          className={`w-full ${className}`}
+        >
+          <div className="border border-[#e4e1d9] dark:border-[#292824] border-t-2 border-t-[#dc2626] dark:border-t-[#ea580c] bg-white dark:bg-[#141412] px-4 py-4">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#b91c1c] dark:text-[#fb923c]">
+              QuickNews IN
+            </p>
+            <p className="mt-1.5 font-serif text-[15px] font-bold leading-snug text-[#141413] dark:text-[#f5f4f0]">
+              Daily India &amp; West Bengal News + Govt Job Alerts
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#5a5853] dark:text-[#a8a59e]">
+              Fast, verified briefings across breaking headlines, Kolkata &amp; district updates, and recruitment notices.
+            </p>
+          </div>
+        </aside>
+      );
+    }
+
+    return null;
+  }
+
   return (
     <aside
       aria-label={config.ariaLabel}
@@ -85,18 +111,16 @@ export function AdSlot({ variant, slotId, className = '' }: AdSlotProps) {
           Advertisement
         </span>
 
-        {HAS_REAL_ADSENSE && (
-          <ins
-            ref={insRef}
-            className="adsbygoogle block w-full mt-1.5"
-            style={{ display: 'block', textAlign: config.layout ? 'center' : undefined }}
-            data-ad-client={RAW_ADSENSE_CLIENT}
-            data-ad-slot={slotId}
-            data-ad-format={config.format}
-            data-ad-layout={config.layout}
-            data-full-width-responsive="true"
-          />
-        )}
+        <ins
+          ref={insRef}
+          className="adsbygoogle block w-full mt-1.5"
+          style={{ display: 'block', textAlign: config.layout ? 'center' : undefined }}
+          data-ad-client={RAW_ADSENSE_CLIENT}
+          data-ad-slot={slotId}
+          data-ad-format={config.format}
+          data-ad-layout={config.layout}
+          data-full-width-responsive="true"
+        />
       </div>
     </aside>
   );
