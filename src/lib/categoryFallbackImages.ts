@@ -350,6 +350,7 @@ export function assignVariedImages<
 >(items: T[], sharedUsedUrls?: Set<string>): T[] {
   const usedImageUrls = sharedUsedUrls ?? new Set<string>();
   const usageCounts = new Map<string, number>();
+  let prevAssignedUrl: string | undefined;
 
   return items.map((item, idx) => {
     const rawUrl = (item.imageUrl ?? '').trim();
@@ -362,6 +363,7 @@ export function assignVariedImages<
     if (isRealExternal && !usedImageUrls.has(rawUrl)) {
       usedImageUrls.add(rawUrl);
       usageCounts.set(rawUrl, (usageCounts.get(rawUrl) ?? 0) + 1);
+      prevAssignedUrl = rawUrl;
       return item;
     }
 
@@ -379,9 +381,8 @@ export function assignVariedImages<
 
     // 3. Absolute overflow (>21 fallback cards in one render): pick least-used URL != previous item.
     if (!chosen) {
-      const prevUrl = idx > 0 ? items[idx - 1]?.imageUrl : undefined;
       const ordered = dedupe([...topicPool, ...MASTER_EDITORIAL_IMAGES]).filter(
-        (u) => u !== prevUrl
+        (u) => u !== prevAssignedUrl
       );
       const candidates = ordered.length > 0 ? ordered : MASTER_EDITORIAL_IMAGES;
       let bestUrl = candidates[idx % candidates.length];
@@ -398,6 +399,7 @@ export function assignVariedImages<
 
     usedImageUrls.add(chosen);
     usageCounts.set(chosen, (usageCounts.get(chosen) ?? 0) + 1);
+    prevAssignedUrl = chosen;
 
     return {
       ...item,

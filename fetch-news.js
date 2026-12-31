@@ -436,6 +436,7 @@ function getFallbackImagePool(sectionKey, category, headline = '', summary = '')
 function assignVariedSectionImages(sectionKey, items) {
   const usedImageUrls = new Set();
   const usageCounts = new Map();
+  let prevAssignedUrl;
 
   return items.map((item, idx) => {
     const existing = (item.imageUrl || '').trim();
@@ -447,6 +448,7 @@ function assignVariedSectionImages(sectionKey, items) {
     if (isRealExternal && !usedImageUrls.has(existing)) {
       usedImageUrls.add(existing);
       usageCounts.set(existing, (usageCounts.get(existing) || 0) + 1);
+      prevAssignedUrl = existing;
       return item;
     }
 
@@ -456,8 +458,9 @@ function assignVariedSectionImages(sectionKey, items) {
       chosen = MASTER_FALLBACK_POOL.find((u) => !usedImageUrls.has(u));
     }
     if (!chosen) {
-      const prevUrl = idx > 0 ? items[idx - 1]?.imageUrl : undefined;
-      const ordered = dedupeUrls([...pool, ...MASTER_FALLBACK_POOL]).filter((u) => u !== prevUrl);
+      const ordered = dedupeUrls([...pool, ...MASTER_FALLBACK_POOL]).filter(
+        (u) => u !== prevAssignedUrl
+      );
       const candidates = ordered.length > 0 ? ordered : MASTER_FALLBACK_POOL;
       let bestUrl = candidates[idx % candidates.length];
       let bestCount = Number.POSITIVE_INFINITY;
@@ -473,6 +476,7 @@ function assignVariedSectionImages(sectionKey, items) {
 
     usedImageUrls.add(chosen);
     usageCounts.set(chosen, (usageCounts.get(chosen) || 0) + 1);
+    prevAssignedUrl = chosen;
     return { ...item, imageUrl: chosen };
   });
 }

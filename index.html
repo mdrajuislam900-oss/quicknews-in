@@ -55,15 +55,17 @@
       }
     </script>
 
-    <!-- Prevent flash of wrong theme before React hydrates -->
+    <!-- Default to clean dark-mode discovery feed unless user chose light mode -->
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('bharat-pulse-theme');
-          if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          if (saved !== 'light') {
             document.documentElement.classList.add('dark');
           }
-        } catch (e) {}
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
       })();
     </script>
   </head>

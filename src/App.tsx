@@ -885,14 +885,14 @@ export default function App() {
                         .filter((u): u is string => Boolean(u));
 
                       return gridArticles.map((article, idx) => {
-                        // Google Discover-style rhythm:
-                        // When HeroStory sits above: 3 compact horizontal cards → 1 full-width feature card → repeat.
-                        // When no HeroStory (e.g. Tech/Entertainment/Search): start with 1 feature card → 3 compact → repeat.
+                        // Clean alternating news discovery rhythm:
+                        // With HeroStory lead above: compact -> feature -> compact -> feature...
+                        // Without HeroStory (topic/search tabs): feature -> compact -> feature -> compact...
                         const layout = heroArticle
-                          ? idx % 4 === 3
+                          ? idx % 2 === 1
                             ? 'feature'
                             : 'compact'
-                          : idx % 4 === 0
+                          : idx % 2 === 0
                             ? 'feature'
                             : 'compact';
 
