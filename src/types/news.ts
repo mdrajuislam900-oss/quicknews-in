@@ -41,6 +41,8 @@ export interface QuickNewsPayload {
   jobs?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
   global?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
   world?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  tech?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
+  entertainment?: QuickNewsFeedItem[] | Record<string, QuickNewsFeedItem | null> | null;
   updatedAt?: string | null;
 }
 

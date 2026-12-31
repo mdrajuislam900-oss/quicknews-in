@@ -28,7 +28,11 @@ import {
   QuickNewsPayload,
   WBRegionFilter,
 } from '../types/news';
-import { getCategoryFallbackImage } from './categoryFallbackImages';
+import {
+  assignVariedImages,
+  isGenericFallbackImageUrl,
+} from './categoryFallbackImages';
+import { cleanNewsSummary, cleanNewsText } from './textClean';
 
 export const DEFAULT_RTDB_BASE_URL =
   'https://quicknews-in-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -170,24 +174,35 @@ function createSlug(text: string, fallback: string): string {
   return slug || fallback;
 }
 
+const TECH_KEYWORDS_RX = /\b(tech|technology|ai\b|artificial intelligence|isro|space|rocket|satellite|chip|semiconductor|cyber|gadget|smartphone|iphone|android|software|cloud|data centre|data center|drone|robot|quantum|5g|6g|digital|startup|google|apple|microsoft|meta|openai|nvidia|app\b|it sector|telecom|science|laptop|ev\b|electric vehicle)\b/i;
+const ENTERTAINMENT_KEYWORDS_RX = /\b(bollywood|tollywood|hollywood|cinema|movie|film|box office|trailer|actor|actress|director|ott|netflix|prime video|music|song|concert|album|celebrity|entertainment|web series|tv show|singer|theatre|drama|award show|filmfare|oscar|shah rukh|salman|ranbir|deepika|alia|srk|prosenjit|dev\b|svf|bengali film)\b/i;
+const SPORTS_KEYWORDS_RX = /\b(cricket|ipl|bcci|football|soccer|mohun bagan|east bengal|fifa|olympic|badminton|tennis|hockey|match|stadium|world cup|t20|odi|test match|test series|kohli|rohit sharma|bumrah|dhoni|medal|athlete|sport|wpl|ranji|kabaddi|chess)\b/i;
+const BUSINESS_KEYWORDS_RX = /\b(sensex|nifty|stock market|equity|share price|ipo|gdp|inflation|rbi|sebi|economy|economic|rupee|gst|tax|budget|revenue|profit|export|import|tariff|oil price|gold price|crude|crore|billion|investment|banking|finance|business|quarterly|earnings|trade deal)\b/i;
+const POLITICS_KEYWORDS_RX = /\b(parliament|lok sabha|rajya sabha|election|poll|voter|bjp|congress|tmc|trinamool|cpi|cpm|aap|assembly|cabinet|minister|modi|mamata|amit shah|rahul gandhi|opposition|bill\b|sir\b|chief minister|prime minister|political|politics)\b/i;
+
 function mapArticleCategory(
   rawCategory: string | undefined,
-  section: 'topNews' | 'wb' | 'global'
+  section: 'topNews' | 'wb' | 'global' | 'tech' | 'entertainment',
+  headline = '',
+  summary = ''
 ): ArticleCategory {
   if (section === 'wb') return 'WB';
   if (section === 'global') return 'Global';
-  const normalized = (rawCategory ?? '').trim().toLowerCase();
+  if (section === 'tech') return 'Tech';
+  if (section === 'entertainment') return 'Entertainment';
+
+  const normalized = cleanNewsText(rawCategory).toLowerCase();
   if (normalized.includes('global') || normalized.includes('world') || normalized.includes('internat')) {
     return 'Global';
   }
   if (normalized.includes('wb') || normalized.includes('west bengal') || normalized.includes('kolkata') || normalized.includes('bengal')) {
     return 'WB';
   }
-  if (normalized.includes('politic') || normalized.includes('election') || normalized.includes('parliament')) {
-    return 'Politics';
-  }
-  if (normalized.includes('tech') || normalized.includes('ai') || normalized.includes('gadget') || normalized.includes('cyber')) {
+  if (normalized.includes('tech') || normalized.includes('ai') || normalized.includes('gadget') || normalized.includes('cyber') || normalized.includes('sci')) {
     return 'Tech';
+  }
+  if (normalized.includes('entertain') || normalized.includes('bollywood') || normalized.includes('cinema') || normalized.includes('movie') || normalized.includes('film')) {
+    return 'Entertainment';
   }
   if (normalized.includes('sport') || normalized.includes('cricket') || normalized.includes('ipl') || normalized.includes('football')) {
     return 'Sports';
@@ -195,9 +210,18 @@ function mapArticleCategory(
   if (normalized.includes('business') || normalized.includes('econom') || normalized.includes('market') || normalized.includes('finance')) {
     return 'Business';
   }
-  if (normalized.includes('entertain') || normalized.includes('bollywood') || normalized.includes('cinema') || normalized.includes('movie')) {
-    return 'Entertainment';
+  if (normalized.includes('politic') || normalized.includes('election') || normalized.includes('parliament')) {
+    return 'Politics';
   }
+
+  // Smart keyword inference for generic "Top News" / uncategorized RSS items.
+  const combined = `${headline} ${summary}`;
+  if (TECH_KEYWORDS_RX.test(combined)) return 'Tech';
+  if (ENTERTAINMENT_KEYWORDS_RX.test(combined)) return 'Entertainment';
+  if (SPORTS_KEYWORDS_RX.test(combined)) return 'Sports';
+  if (BUSINESS_KEYWORDS_RX.test(combined)) return 'Business';
+  if (POLITICS_KEYWORDS_RX.test(combined)) return 'Politics';
+
   return 'India';
 }
 
@@ -332,21 +356,37 @@ function filterAndPrioritizeItems<
 function normalizeFeedArticle(
   item: QuickNewsFeedItem,
   index: number,
-  section: 'topNews' | 'wb' | 'global'
+  section: 'topNews' | 'wb' | 'global' | 'tech' | 'entertainment'
 ): Article {
-  const headline = item.headline.trim();
-  const summary = (item.shortSummary ?? '').trim();
-  const category = mapArticleCategory(item.category, section);
-  const rawCategory = (item.category ?? '').trim();
+  const headline = cleanNewsText(item.headline);
+  const summary = cleanNewsSummary(item.shortSummary, headline);
+  const category = mapArticleCategory(item.category, section, headline, summary);
+  const cleanedRawCategory = cleanNewsText(item.category);
+  const isGenericRawLabel =
+    !cleanedRawCategory || cleanedRawCategory.toLowerCase() === 'top news';
   const displayCategory =
-    rawCategory || (section === 'wb' ? 'WB' : section === 'global' ? 'Global' : 'Top News');
+    section === 'wb'
+      ? cleanedRawCategory || 'WB'
+      : section === 'global'
+        ? cleanedRawCategory || 'Global'
+        : section === 'tech'
+          ? 'Tech'
+          : section === 'entertainment'
+            ? 'Entertainment'
+            : isGenericRawLabel && category !== 'India'
+              ? category
+              : cleanedRawCategory || 'Top News';
   const externalLink = sanitizeHttpUrl(item.link);
   const id = (item.id ?? '').trim() || `${section}-${index}`;
-  const publishedAt = (item.pubDate ?? '').trim();
+  const publishedAt = cleanNewsText(item.pubDate);
   const wbRegion = section === 'wb' || category === 'WB' ? inferWbRegion(headline, summary) : undefined;
-  const imageUrl =
-    sanitizeImageUrl(item.imageUrl) ??
-    getCategoryFallbackImage(category, wbRegion, `${displayCategory} ${headline} ${summary}`);
+  const sanitizedExternalImg = sanitizeImageUrl(item.imageUrl);
+  // Treat legacy generic fallback paths (e.g. /images/wb.jpg saved across every card)
+  // as missing so assignVariedImages() picks distinct, subtopic-relevant visuals.
+  const realExternalImg =
+    sanitizedExternalImg && !isGenericFallbackImageUrl(sanitizedExternalImg)
+      ? sanitizedExternalImg
+      : undefined;
 
   return {
     id,
@@ -357,10 +397,12 @@ function normalizeFeedArticle(
     displayCategory,
     externalLink,
     author: getSourceHost(externalLink) ?? 'QuickNews IN Desk',
-    location: wbRegion ?? (section === 'wb' ? 'West Bengal' : section === 'global' ? 'International' : 'India'),
+    location:
+      wbRegion ??
+      (section === 'wb' ? 'West Bengal' : section === 'global' ? 'International' : 'India'),
     publishedAt,
     readingTimeMinutes: 0,
-    imageUrl,
+    imageUrl: realExternalImg,
     graphicVariant: mapGraphicVariant(category),
     graphicLabel: displayCategory,
     highlights: [],
@@ -373,24 +415,27 @@ function normalizeFeedArticle(
 }
 
 function normalizeFeedJob(item: QuickNewsFeedItem, index: number): JobListing {
-  const title = item.headline.trim();
-  const summary = (item.shortSummary ?? '').trim();
-  const rawCategory = (item.category ?? '').trim();
+  const title = cleanNewsText(item.headline);
+  const summary = cleanNewsSummary(item.shortSummary, title);
+  const rawCategory = cleanNewsText(item.category);
   const applyUrl = sanitizeHttpUrl(item.link) ?? '';
   const id = (item.id ?? '').trim() || `job-${index}`;
-  const imageUrl =
-    sanitizeImageUrl(item.imageUrl) ??
-    getCategoryFallbackImage('Jobs', undefined, `${rawCategory} ${title} ${summary}`);
+  const sanitizedExternalImg = sanitizeImageUrl(item.imageUrl);
+  // Replace legacy /images/jobs.jpg (old metro photo) with varied exam/govt/office visuals.
+  const realExternalImg =
+    sanitizedExternalImg && !isGenericFallbackImageUrl(sanitizedExternalImg)
+      ? sanitizedExternalImg
+      : undefined;
 
   return {
     id,
     title,
     category: mapJobCategory(rawCategory, title, summary),
     rawCategory: rawCategory || 'Government Jobs',
-    postedAt: (item.pubDate ?? '').trim(),
+    postedAt: cleanNewsText(item.pubDate),
     applyUrl,
     summary,
-    imageUrl,
+    imageUrl: realExternalImg,
     source: 'firebase',
   };
 }
@@ -400,13 +445,16 @@ export interface FetchQuickNewsResult {
   wb: Article[];
   jobs: JobListing[];
   global: Article[];
+  tech: Article[];
+  entertainment: Article[];
   updatedAt: string | null;
 }
 
 /**
- * Fetches live Top News, West Bengal news, Jobs, and Global/World news directly from
- * Firebase RTDB `/quicknews.json`. Filters unrelated noise, keeps Top News/WB/Jobs focused
- * on India & West Bengal, and never falls back to dummy/mock data on error.
+ * Fetches live Top News, West Bengal news, Jobs, Global/World, Tech, and
+ * Entertainment news directly from Firebase RTDB `/quicknews.json`. Cleans raw
+ * HTML entities, filters unrelated noise, infers accurate topic categories, and
+ * assigns varied topic-appropriate visuals when RSS items omit publisher photos.
  */
 export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
   const response = await fetch(getQuickNewsFeedEndpoint(), {
@@ -425,6 +473,8 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
       wb: [],
       jobs: [],
       global: [],
+      tech: [],
+      entertainment: [],
       updatedAt: null,
     };
   }
@@ -436,20 +486,26 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
   const routedGlobalFromTop = rawTopNews.filter((a) => a.category === 'Global');
   const indiaTopNews = rawTopNews.filter((a) => a.category !== 'Global');
 
-  const topNews = filterAndPrioritizeItems(
-    indiaTopNews.length > 0 ? indiaTopNews : rawTopNews,
-    'india'
+  const topNews = assignVariedImages(
+    filterAndPrioritizeItems(
+      indiaTopNews.length > 0 ? indiaTopNews : rawTopNews,
+      'india'
+    )
   ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
-  const wb = filterAndPrioritizeItems(
-    toFeedItemList(payload.wb).map((item, idx) => normalizeFeedArticle(item, idx, 'wb')),
-    'india'
+  const wb = assignVariedImages(
+    filterAndPrioritizeItems(
+      toFeedItemList(payload.wb).map((item, idx) => normalizeFeedArticle(item, idx, 'wb')),
+      'india'
+    )
   ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
-  const jobs = filterAndPrioritizeItems(
-    toFeedItemList(payload.jobs).map((item, idx) => normalizeFeedJob(item, idx)),
-    'india'
-  );
+  const jobs = assignVariedImages(
+    filterAndPrioritizeItems(
+      toFeedItemList(payload.jobs).map((item, idx) => normalizeFeedJob(item, idx)),
+      'india'
+    ).map((job) => ({ ...job, isJob: true }))
+  ).map(({ isJob: _isJob, ...job }) => job);
 
   const rawGlobalFeed = toFeedItemList(payload.global ?? payload.world).map((item, idx) =>
     normalizeFeedArticle(item, idx, 'global')
@@ -463,16 +519,35 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
     combinedGlobal.push({ ...item, category: 'Global' });
   }
 
-  const global = filterAndPrioritizeItems(combinedGlobal, 'global').map((article, idx) => ({
+  const global = assignVariedImages(
+    filterAndPrioritizeItems(combinedGlobal, 'global')
+  ).map((article, idx) => ({
     ...article,
     featured: idx === 0,
   }));
 
-  const updatedAt = typeof payload.updatedAt === 'string' && payload.updatedAt.trim()
-    ? payload.updatedAt.trim()
-    : null;
+  const tech = assignVariedImages(
+    filterAndPrioritizeItems(
+      toFeedItemList(payload.tech).map((item, idx) => normalizeFeedArticle(item, idx, 'tech')),
+      'global'
+    )
+  ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
-  return { topNews, wb, jobs, global, updatedAt };
+  const entertainment = assignVariedImages(
+    filterAndPrioritizeItems(
+      toFeedItemList(payload.entertainment).map((item, idx) =>
+        normalizeFeedArticle(item, idx, 'entertainment')
+      ),
+      'india'
+    )
+  ).map((article, idx) => ({ ...article, featured: idx === 0 }));
+
+  const updatedAt =
+    typeof payload.updatedAt === 'string' && payload.updatedAt.trim()
+      ? payload.updatedAt.trim()
+      : null;
+
+  return { topNews, wb, jobs, global, tech, entertainment, updatedAt };
 }
 
 export interface FetchArticlesResult {

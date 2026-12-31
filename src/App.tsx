@@ -12,6 +12,7 @@ import { JobsBoard } from './components/JobsBoard';
 import { LegalModal, LegalPageId } from './components/LegalModal';
 import { ShareModal, ShareTarget } from './components/ShareModal';
 import { useSpeechReader } from './hooks/useSpeechReader';
+import { assignVariedImages } from './lib/categoryFallbackImages';
 import {
   ArticleStats,
   sanitizeRtdbKey,
@@ -112,6 +113,8 @@ export default function App() {
   const [topNewsArticles, setTopNewsArticles] = useState<Article[]>([]);
   const [wbArticles, setWbArticles] = useState<Article[]>([]);
   const [globalArticles, setGlobalArticles] = useState<Article[]>([]);
+  const [techArticles, setTechArticles] = useState<Article[]>([]);
+  const [entertainmentArticles, setEntertainmentArticles] = useState<Article[]>([]);
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [feedUpdatedAt, setFeedUpdatedAt] = useState<string | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
@@ -188,13 +191,21 @@ export default function App() {
       setTopNewsArticles(feed.topNews);
       setWbArticles(feed.wb);
       setGlobalArticles(feed.global);
+      setTechArticles(feed.tech);
+      setEntertainmentArticles(feed.entertainment);
       setJobs(feed.jobs);
       setFeedUpdatedAt(feed.updatedAt);
 
       if (isInitial) {
         const storySlug = new URLSearchParams(window.location.search).get('story');
         if (storySlug) {
-          const allItems = [...feed.topNews, ...feed.wb, ...feed.global];
+          const allItems = [
+            ...feed.topNews,
+            ...feed.wb,
+            ...feed.global,
+            ...feed.tech,
+            ...feed.entertainment,
+          ];
           const match = allItems.find((a) => a.slug === storySlug);
           if (match) {
             setSelectedArticle(match);
@@ -250,26 +261,33 @@ export default function App() {
     }
   }, []);
 
-  // Deduplicated pool across Top News and WB for cross-category tabs.
+  // Deduplicated pool across Top News, WB, Tech, and Entertainment for cross-category tabs.
   const allNewsArticles = useMemo(() => {
     const seen = new Set<string>();
     const combined: Article[] = [];
-    for (const article of [...topNewsArticles, ...wbArticles]) {
+    for (const article of [
+      ...topNewsArticles,
+      ...wbArticles,
+      ...techArticles,
+      ...entertainmentArticles,
+    ]) {
       const key = article.externalLink || article.id;
       if (seen.has(key)) continue;
       seen.add(key);
       combined.push(article);
     }
     return combined;
-  }, [topNewsArticles, wbArticles]);
+  }, [topNewsArticles, wbArticles, techArticles, entertainmentArticles]);
 
-  // Deduplicated pool across ALL sections (Top News, WB, Global, Jobs) for real-time public search.
+  // Deduplicated pool across ALL sections (including Global & Jobs) for real-time public search.
   const allSearchableArticles = useMemo(() => {
     const seen = new Set<string>();
     const combined: Article[] = [];
     for (const article of [
       ...topNewsArticles,
       ...wbArticles,
+      ...techArticles,
+      ...entertainmentArticles,
       ...globalArticles,
       ...jobs.map(jobToArticle),
     ]) {
@@ -279,15 +297,17 @@ export default function App() {
       combined.push(article);
     }
     return combined;
-  }, [topNewsArticles, wbArticles, globalArticles, jobs]);
+  }, [topNewsArticles, wbArticles, techArticles, entertainmentArticles, globalArticles, jobs]);
 
   // Filter stories by active category, WB sub-region, and cross-category real-time search query.
-  const filteredArticles = useMemo(() => {
-    if (activeCategory === 'Jobs') return [];
+  const { articles: filteredArticles, isCategoryFallback } = useMemo(() => {
+    if (activeCategory === 'Jobs') {
+      return { articles: [] as Article[], isCategoryFallback: false };
+    }
     const query = searchQuery.trim().toLowerCase();
 
     if (query) {
-      return allSearchableArticles.filter((article) => {
+      const matched = allSearchableArticles.filter((article) => {
         const sourceHost = getSourceHost(article.externalLink) ?? '';
         return (
           article.headline.toLowerCase().includes(query) ||
@@ -305,27 +325,79 @@ export default function App() {
           (article.region ?? '').toLowerCase().includes(query)
         );
       });
+      return { articles: assignVariedImages(matched), isCategoryFallback: false };
     }
 
     if (activeCategory === 'Top News') {
-      return topNewsArticles;
+      return { articles: assignVariedImages(topNewsArticles), isCategoryFallback: false };
     }
     if (activeCategory === 'WB') {
-      return wbArticles.filter((article) => matchesWbRegion(article, wbRegion));
+      return {
+        articles: assignVariedImages(
+          wbArticles.filter((article) => matchesWbRegion(article, wbRegion))
+        ),
+        isCategoryFallback: false,
+      };
     }
     if (activeCategory === 'Global') {
-      return globalArticles;
+      return { articles: assignVariedImages(globalArticles), isCategoryFallback: false };
     }
 
+    const dedupeByKey = (list: Article[]) => {
+      const seen = new Set<string>();
+      const out: Article[] = [];
+      for (const item of list) {
+        const key = item.externalLink || item.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(item);
+      }
+      return out;
+    };
+
     const target = activeCategory.toLowerCase();
-    return allNewsArticles.filter((article) => {
+    const dedicatedPool =
+      activeCategory === 'Tech'
+        ? techArticles
+        : activeCategory === 'Entertainment'
+          ? entertainmentArticles
+          : [];
+
+    const searchPool = dedupeByKey([
+      ...dedicatedPool,
+      ...allNewsArticles,
+      ...(activeCategory === 'Tech' ||
+      activeCategory === 'Entertainment' ||
+      activeCategory === 'Business' ||
+      activeCategory === 'Sports'
+        ? globalArticles
+        : []),
+    ]);
+
+    const directMatches = searchPool.filter((article) => {
       const display = (article.displayCategory ?? '').toLowerCase();
       return article.category === activeCategory || display.includes(target);
     });
+
+    if (directMatches.length > 0) {
+      return { articles: assignVariedImages(directMatches), isCategoryFallback: false };
+    }
+
+    // Graceful non-empty fallback when a category has no tagged items in the current sync.
+    const fallbackPool = dedupeByKey([...topNewsArticles, ...globalArticles, ...wbArticles]).slice(
+      0,
+      6
+    );
+    return {
+      articles: assignVariedImages(fallbackPool),
+      isCategoryFallback: fallbackPool.length > 0,
+    };
   }, [
     topNewsArticles,
     wbArticles,
     globalArticles,
+    techArticles,
+    entertainmentArticles,
     allNewsArticles,
     allSearchableArticles,
     activeCategory,
@@ -721,6 +793,11 @@ export default function App() {
                     {activeCategory === 'Global' && !searchQuery.trim() && (
                       <span className="inline-flex items-center rounded-sm bg-[#e0eaf5] dark:bg-[#162638] border border-[#bfd2e8] dark:border-[#2a4563] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1e3a5f] dark:text-[#93c5fd]">
                         World Desk · Latest First
+                      </span>
+                    )}
+                    {isCategoryFallback && !searchQuery.trim() && (
+                      <span className="inline-flex items-center rounded-sm bg-[#fef3c7] dark:bg-[#451a03]/60 border border-[#fde68a] dark:border-[#78350f] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#92400e] dark:text-[#fcd34d]">
+                        Latest Related Headlines
                       </span>
                     )}
                   </div>
