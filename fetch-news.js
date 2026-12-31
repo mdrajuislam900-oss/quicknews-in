@@ -196,31 +196,67 @@ function withSiteUrl(relativePath) {
 const CATEGORY_FALLBACK_IMAGES = {
   topNews: withSiteUrl('/images/top-news.jpg'),
   indiaInfra: withSiteUrl('/images/india-infra.jpg'),
+  campus: withSiteUrl('/images/india-campus.jpg'),
+  financeDa: withSiteUrl('/images/finance-da.jpg'),
+  politicsBriefing: withSiteUrl('/images/politics-briefing.jpg'),
   wbBridge: withSiteUrl('/images/wb.jpg'),
   wbStreet: withSiteUrl('/images/wb-street.jpg'),
+  wbRiverside: withSiteUrl('/images/wb-riverside.jpg'),
   wbNorth: withSiteUrl('/images/wb-north.jpg'),
   jobsStudy: withSiteUrl('/images/jobs-study.jpg'),
   jobsGovt: withSiteUrl('/images/jobs-govt.jpg'),
   jobsOffice: withSiteUrl('/images/jobs-office.jpg'),
   metroRail: withSiteUrl('/images/metro-rail.jpg'),
   tech: withSiteUrl('/images/tech.jpg'),
+  techAi: withSiteUrl('/images/tech-ai.jpg'),
   sports: withSiteUrl('/images/sports.jpg'),
   business: withSiteUrl('/images/business.jpg'),
   entertainment: withSiteUrl('/images/entertainment.jpg'),
   global: withSiteUrl('/images/global.jpg'),
   globalSummit: withSiteUrl('/images/global-summit.jpg'),
+  globalTrade: withSiteUrl('/images/global-trade.jpg'),
 };
+
+const MASTER_FALLBACK_POOL = [
+  CATEGORY_FALLBACK_IMAGES.topNews,
+  CATEGORY_FALLBACK_IMAGES.wbStreet,
+  CATEGORY_FALLBACK_IMAGES.jobsStudy,
+  CATEGORY_FALLBACK_IMAGES.indiaInfra,
+  CATEGORY_FALLBACK_IMAGES.financeDa,
+  CATEGORY_FALLBACK_IMAGES.globalSummit,
+  CATEGORY_FALLBACK_IMAGES.politicsBriefing,
+  CATEGORY_FALLBACK_IMAGES.wbRiverside,
+  CATEGORY_FALLBACK_IMAGES.jobsGovt,
+  CATEGORY_FALLBACK_IMAGES.techAi,
+  CATEGORY_FALLBACK_IMAGES.business,
+  CATEGORY_FALLBACK_IMAGES.globalTrade,
+  CATEGORY_FALLBACK_IMAGES.campus,
+  CATEGORY_FALLBACK_IMAGES.wbBridge,
+  CATEGORY_FALLBACK_IMAGES.jobsOffice,
+  CATEGORY_FALLBACK_IMAGES.tech,
+  CATEGORY_FALLBACK_IMAGES.sports,
+  CATEGORY_FALLBACK_IMAGES.wbNorth,
+  CATEGORY_FALLBACK_IMAGES.entertainment,
+  CATEGORY_FALLBACK_IMAGES.metroRail,
+  CATEGORY_FALLBACK_IMAGES.global,
+];
 
 const IMG_RAIL_RX = /\b(railways?|rrb|irctc|metro|train|vande bharat|loco|alp|station|tram|bus route)\b/i;
 const IMG_INFRA_RX = /\b(airport|aviation|flight|expressway|highway|flyover|infrastructure|port|terminal|bengaluru|bangalore|chennai|hyderabad|smart city|traffic|urban)\b/i;
-const IMG_EXAM_RX = /\b(upsc|ssc|wbpsc|exam|calendar|syllabus|cut ?off|admit card|result|rank|neet|jee|study|student|aspirant|scholarship|university|college|school|cbt|merit)\b/i;
-const IMG_OFFICE_RX = /\b(bank|banking|ibps|sbi|rbi|clerk|officer|corporate|it job|software|engineer|manager|walk-in|hiring|private|career|salary|startup|internship)\b/i;
-const IMG_GOVT_RX = /\b(govt|government|ministry|secretariat|cabinet|assembly|parliament|lok sabha|rajya sabha|supreme court|high court|court|judge|commission|psu|police|welfare|scheme|voter|election|mamata|modi|minister|notification|vacancy|recruitment|defence)\b/i;
+const IMG_DA_FINANCE_RX = /\b(da\b|dearness allowance|pay commission|pension|salary hike|treasury|budget|allowance|arrears?|subsidy|refund|tax|gst|income tax|rupee|rbi|inflation|epfo|savings|interest rate|fiscal)\b/i;
+const IMG_EXAM_RX = /\b(upsc|ssc|wbpsc|exam|calendar|syllabus|cut ?off|admit card|result|rank|neet|jee|study|student|aspirant|scholarship|cbt|merit|board exam)\b/i;
+const IMG_CAMPUS_RX = /\b(university|college|school|campus|professor|faculty|admission|convocation|academic|teacher|tet\b|education|iit|iim|aiims|jadavpur|presidency|calcutta university)\b/i;
+const IMG_OFFICE_RX = /\b(bank|banking|ibps|sbi|clerk|officer|corporate|it job|software|engineer|manager|walk-in|hiring|private|career|startup|internship)\b/i;
+const IMG_POLITICS_RX = /\b(press|briefing|statement|accuses|alleges|speech|rally|debate|parliament|lok sabha|rajya sabha|assembly|cabinet|minister|modi|mamata|amit shah|rahul gandhi|bjp|tmc|congress|election|poll|voter|sir\b)\b/i;
+const IMG_GOVT_RX = /\b(govt|government|ministry|secretariat|nabanna|supreme court|high court|court|judge|commission|psu|police|welfare|scheme|notification|vacancy|recruitment|defence)\b/i;
 const IMG_NORTH_BENGAL_RX = /\b(north bengal|siliguri|darjeeling|jalpaiguri|malda|cooch behar|alipurduar|kalimpong|bagdogra|hills?)\b/i;
-const IMG_BRIDGE_RX = /\b(howrah bridge|hooghly|vidyasagar|river|ghat|ferry|ganga|bridge)\b/i;
-const IMG_TECH_RX = /\b(tech|technology|ai\b|artificial intelligence|isro|space|rocket|satellite|chip|semiconductor|cyber|gadget|smartphone|iphone|android|software|cloud|data centre|data center|drone|robot|quantum|5g|6g|digital|startup|google|apple|microsoft|meta|openai|nvidia|telecom|science|laptop)\b/i;
+const IMG_BRIDGE_RX = /\b(howrah bridge|vidyasagar|bridge)\b/i;
+const IMG_RIVER_RX = /\b(hooghly|river|ghat|ferry|ganga|prinsep|riverside|morning|weather|mist|winter|fog|monsoon|rain|culture|book|poetry|heritage)\b/i;
+const IMG_TECH_AI_RX = /\b(ai\b|artificial intelligence|data cent(?:er|re)|server|cloud|chip|semiconductor|openai|nvidia|google|microsoft|meta|cyber|quantum|software|laptop)\b/i;
+const IMG_TECH_RX = /\b(tech|technology|isro|space|rocket|satellite|gadget|smartphone|iphone|android|drone|robot|5g|6g|digital|startup|telecom|science)\b/i;
 const IMG_SPORTS_RX = /\b(cricket|ipl|bcci|football|soccer|mohun bagan|east bengal|fifa|olympic|badminton|tennis|hockey|match|stadium|world cup|t20|odi|test series|kohli|rohit|bumrah|dhoni|medal|athlete|sport|wpl|ranji)\b/i;
-const IMG_BUSINESS_RX = /\b(sensex|nifty|stock market|equity|share price|ipo|gdp|inflation|rbi|sebi|economy|economic|rupee|gst|tax|budget|revenue|profit|export|import|tariff|oil price|gold price|crude|crore|billion|investment|banking|finance|business|trade deal)\b/i;
+const IMG_BUSINESS_RX = /\b(sensex|nifty|stock market|equity|share price|ipo|gdp|economy|economic|revenue|profit|export|import|tariff|oil|gold|crude|crore|billion|investment|finance|business|trade deal)\b/i;
+const IMG_TRADE_ENERGY_RX = /\b(trade|port|shipping|container|cargo|solar|energy|renewable|climate|export|import|supply chain|oil|gas|tariff|logistics)\b/i;
 const IMG_ENTERTAINMENT_RX = /\b(bollywood|tollywood|hollywood|cinema|movie|film|box office|trailer|actor|actress|director|ott|netflix|prime video|music|song|concert|album|celebrity|entertainment|web series|tv show|singer|theatre|drama|award show|filmfare|oscar)\b/i;
 const IMG_DIPLOMACY_RX = /\b(summit|diploma|un\b|united nations|g20|g7|nato|treaty|ceasefire|sanction|putin|xi jinping|trump|biden|president|prime minister|embassy|foreign|bilateral|talks|war|ukraine|russia|china|israel|gaza|iran|taiwan|europe|eu\b)\b/i;
 
@@ -241,13 +277,11 @@ function inferCategory(sectionKey, aiCategory, headline = '', summary = '') {
   }
 
   const text = `${headline} ${summary}`;
-  if (IMG_TECH_RX.test(text)) return 'Tech';
+  if (IMG_TECH_AI_RX.test(text) || IMG_TECH_RX.test(text)) return 'Tech';
   if (IMG_ENTERTAINMENT_RX.test(text)) return 'Entertainment';
   if (IMG_SPORTS_RX.test(text)) return 'Sports';
-  if (IMG_BUSINESS_RX.test(text)) return 'Business';
-  if (/\b(parliament|lok sabha|rajya sabha|election|poll|voter|bjp|congress|tmc|trinamool|aap|assembly|cabinet|minister|modi|mamata|amit shah|rahul gandhi|political|politics)\b/i.test(text)) {
-    return 'Politics';
-  }
+  if (IMG_BUSINESS_RX.test(text) || IMG_DA_FINANCE_RX.test(text)) return 'Business';
+  if (IMG_POLITICS_RX.test(text)) return 'Politics';
   return 'Top News';
 }
 
@@ -257,13 +291,20 @@ function getFallbackImagePool(sectionKey, category, headline = '', summary = '')
   if (sectionKey === 'jobs' || /\b(job|recruit)\b/i.test(category || '')) {
     const pool = [];
     if (IMG_RAIL_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.metroRail);
+    if (IMG_DA_FINANCE_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.financeDa);
+    if (IMG_CAMPUS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.campus);
     if (IMG_EXAM_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.jobsStudy);
     if (IMG_OFFICE_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.jobsOffice);
     if (IMG_GOVT_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.jobsGovt);
     pool.push(
       CATEGORY_FALLBACK_IMAGES.jobsStudy,
       CATEGORY_FALLBACK_IMAGES.jobsGovt,
-      CATEGORY_FALLBACK_IMAGES.jobsOffice
+      CATEGORY_FALLBACK_IMAGES.campus,
+      CATEGORY_FALLBACK_IMAGES.jobsOffice,
+      CATEGORY_FALLBACK_IMAGES.financeDa,
+      CATEGORY_FALLBACK_IMAGES.politicsBriefing,
+      CATEGORY_FALLBACK_IMAGES.topNews,
+      CATEGORY_FALLBACK_IMAGES.indiaInfra
     );
     return dedupeUrls(pool);
   }
@@ -271,112 +312,168 @@ function getFallbackImagePool(sectionKey, category, headline = '', summary = '')
   if (sectionKey === 'wb' || lower.includes('west bengal')) {
     const pool = [];
     if (IMG_NORTH_BENGAL_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.wbNorth);
+    if (IMG_DA_FINANCE_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.financeDa);
     if (IMG_BRIDGE_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.wbBridge);
+    if (IMG_RIVER_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.wbRiverside);
+    if (IMG_CAMPUS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.campus);
     if (IMG_RAIL_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.metroRail);
+    if (IMG_POLITICS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.politicsBriefing);
     if (IMG_GOVT_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.jobsGovt);
     if (IMG_SPORTS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.sports);
     if (IMG_ENTERTAINMENT_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.entertainment);
+    if (IMG_TECH_AI_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.techAi);
     if (IMG_TECH_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.tech);
     if (IMG_BUSINESS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.business);
     if (IMG_INFRA_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.indiaInfra);
     pool.push(
       CATEGORY_FALLBACK_IMAGES.wbStreet,
+      CATEGORY_FALLBACK_IMAGES.wbRiverside,
       CATEGORY_FALLBACK_IMAGES.wbBridge,
       CATEGORY_FALLBACK_IMAGES.wbNorth,
+      CATEGORY_FALLBACK_IMAGES.campus,
       CATEGORY_FALLBACK_IMAGES.jobsGovt,
-      CATEGORY_FALLBACK_IMAGES.topNews
+      CATEGORY_FALLBACK_IMAGES.politicsBriefing,
+      CATEGORY_FALLBACK_IMAGES.financeDa,
+      CATEGORY_FALLBACK_IMAGES.topNews,
+      CATEGORY_FALLBACK_IMAGES.indiaInfra
     );
     return dedupeUrls(pool);
   }
 
   if (sectionKey === 'global') {
     const pool = [];
+    if (IMG_TRADE_ENERGY_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.globalTrade);
     if (IMG_DIPLOMACY_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.globalSummit);
+    if (IMG_DA_FINANCE_RX.test(lower) || IMG_BUSINESS_RX.test(lower)) {
+      pool.push(CATEGORY_FALLBACK_IMAGES.financeDa, CATEGORY_FALLBACK_IMAGES.business);
+    }
+    if (IMG_TECH_AI_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.techAi);
     if (IMG_TECH_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.tech);
-    if (IMG_BUSINESS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.business);
     if (IMG_INFRA_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.indiaInfra);
     pool.push(
       CATEGORY_FALLBACK_IMAGES.globalSummit,
+      CATEGORY_FALLBACK_IMAGES.globalTrade,
       CATEGORY_FALLBACK_IMAGES.global,
-      CATEGORY_FALLBACK_IMAGES.jobsGovt,
-      CATEGORY_FALLBACK_IMAGES.business
+      CATEGORY_FALLBACK_IMAGES.politicsBriefing,
+      CATEGORY_FALLBACK_IMAGES.techAi,
+      CATEGORY_FALLBACK_IMAGES.business,
+      CATEGORY_FALLBACK_IMAGES.indiaInfra,
+      CATEGORY_FALLBACK_IMAGES.jobsGovt
     );
     return dedupeUrls(pool);
   }
 
   if (sectionKey === 'tech' || /tech|ai|isro|cyber/i.test(category || '')) {
-    return dedupeUrls([
+    const pool = [];
+    if (IMG_TECH_AI_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.techAi);
+    if (IMG_TECH_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.tech);
+    pool.push(
+      CATEGORY_FALLBACK_IMAGES.techAi,
       CATEGORY_FALLBACK_IMAGES.tech,
       CATEGORY_FALLBACK_IMAGES.jobsOffice,
+      CATEGORY_FALLBACK_IMAGES.globalTrade,
       CATEGORY_FALLBACK_IMAGES.indiaInfra,
-      CATEGORY_FALLBACK_IMAGES.global,
-    ]);
+      CATEGORY_FALLBACK_IMAGES.campus,
+      CATEGORY_FALLBACK_IMAGES.global
+    );
+    return dedupeUrls(pool);
   }
 
   if (sectionKey === 'entertainment' || /entertain|cinema|bollywood|film/i.test(category || '')) {
     return dedupeUrls([
       CATEGORY_FALLBACK_IMAGES.entertainment,
+      CATEGORY_FALLBACK_IMAGES.wbRiverside,
       CATEGORY_FALLBACK_IMAGES.wbStreet,
+      CATEGORY_FALLBACK_IMAGES.campus,
       CATEGORY_FALLBACK_IMAGES.indiaInfra,
       CATEGORY_FALLBACK_IMAGES.global,
+      CATEGORY_FALLBACK_IMAGES.topNews,
     ]);
   }
 
   const pool = [];
+  if (IMG_DA_FINANCE_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.financeDa);
+  if (IMG_TECH_AI_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.techAi);
   if (IMG_TECH_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.tech);
   if (IMG_SPORTS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.sports);
   if (IMG_ENTERTAINMENT_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.entertainment);
   if (IMG_RAIL_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.metroRail);
   if (IMG_INFRA_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.indiaInfra);
+  if (IMG_TRADE_ENERGY_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.globalTrade);
   if (IMG_BUSINESS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.business);
   if (IMG_NORTH_BENGAL_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.wbNorth);
-  if (lower.includes('kolkata')) pool.push(CATEGORY_FALLBACK_IMAGES.wbStreet, CATEGORY_FALLBACK_IMAGES.wbBridge);
+  if (lower.includes('kolkata') || lower.includes('west bengal')) {
+    pool.push(
+      CATEGORY_FALLBACK_IMAGES.wbStreet,
+      CATEGORY_FALLBACK_IMAGES.wbRiverside,
+      CATEGORY_FALLBACK_IMAGES.wbBridge
+    );
+  }
+  if (IMG_CAMPUS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.campus);
   if (IMG_EXAM_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.jobsStudy);
+  if (IMG_POLITICS_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.politicsBriefing);
   if (IMG_GOVT_RX.test(lower)) pool.push(CATEGORY_FALLBACK_IMAGES.jobsGovt, CATEGORY_FALLBACK_IMAGES.topNews);
   pool.push(
     CATEGORY_FALLBACK_IMAGES.indiaInfra,
-    CATEGORY_FALLBACK_IMAGES.jobsGovt,
     CATEGORY_FALLBACK_IMAGES.topNews,
+    CATEGORY_FALLBACK_IMAGES.politicsBriefing,
+    CATEGORY_FALLBACK_IMAGES.jobsGovt,
+    CATEGORY_FALLBACK_IMAGES.financeDa,
     CATEGORY_FALLBACK_IMAGES.jobsOffice,
-    CATEGORY_FALLBACK_IMAGES.wbStreet
+    CATEGORY_FALLBACK_IMAGES.campus,
+    CATEGORY_FALLBACK_IMAGES.wbStreet,
+    CATEGORY_FALLBACK_IMAGES.wbRiverside,
+    CATEGORY_FALLBACK_IMAGES.globalTrade
   );
   return dedupeUrls(pool);
 }
 
+/**
+ * Strict Zero-Repeat Photo Pool Allocator:
+ * Tracks `usedImageUrls` across the section so no two stories share the same
+ * fallback or duplicate RSS image URL when unique images remain in the pool.
+ */
 function assignVariedSectionImages(sectionKey, items) {
-  const recentUrls = [];
+  const usedImageUrls = new Set();
   const usageCounts = new Map();
 
   return items.map((item, idx) => {
     const existing = (item.imageUrl || '').trim();
-    if (existing && /^https?:\/\//i.test(existing) && !/\/images\/[a-z0-9_-]+\.jpg$/i.test(existing)) {
-      recentUrls.push(existing);
-      if (recentUrls.length > 2) recentUrls.shift();
+    const isRealExternal =
+      Boolean(existing) &&
+      /^https?:\/\//i.test(existing) &&
+      !/\/images\/[a-z0-9_-]+\.jpg(?:[?#].*)?$/i.test(existing);
+
+    if (isRealExternal && !usedImageUrls.has(existing)) {
+      usedImageUrls.add(existing);
+      usageCounts.set(existing, (usageCounts.get(existing) || 0) + 1);
       return item;
     }
 
     const pool = getFallbackImagePool(sectionKey, item.category, item.headline, item.shortSummary);
-    const prevUrl = recentUrls[recentUrls.length - 1];
-    const nonAdjacent = pool.filter((u) => u !== prevUrl);
-    const candidates = nonAdjacent.length > 0 ? nonAdjacent : pool;
-
-    let bestUrl = candidates[idx % candidates.length];
-    let bestScore = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < candidates.length; i += 1) {
-      const candidate = candidates[i];
-      const used = usageCounts.get(candidate) || 0;
-      const recentlyUsedPenalty = recentUrls.includes(candidate) ? 3 : 0;
-      const score = used * 2 + recentlyUsedPenalty + i * 0.35;
-      if (score < bestScore) {
-        bestScore = score;
-        bestUrl = candidate;
+    let chosen = pool.find((u) => !usedImageUrls.has(u));
+    if (!chosen) {
+      chosen = MASTER_FALLBACK_POOL.find((u) => !usedImageUrls.has(u));
+    }
+    if (!chosen) {
+      const prevUrl = idx > 0 ? items[idx - 1]?.imageUrl : undefined;
+      const ordered = dedupeUrls([...pool, ...MASTER_FALLBACK_POOL]).filter((u) => u !== prevUrl);
+      const candidates = ordered.length > 0 ? ordered : MASTER_FALLBACK_POOL;
+      let bestUrl = candidates[idx % candidates.length];
+      let bestCount = Number.POSITIVE_INFINITY;
+      for (const candidate of candidates) {
+        const count = usageCounts.get(candidate) || 0;
+        if (count < bestCount) {
+          bestCount = count;
+          bestUrl = candidate;
+        }
       }
+      chosen = bestUrl;
     }
 
-    usageCounts.set(bestUrl, (usageCounts.get(bestUrl) || 0) + 1);
-    recentUrls.push(bestUrl);
-    if (recentUrls.length > 2) recentUrls.shift();
-    return { ...item, imageUrl: bestUrl };
+    usedImageUrls.add(chosen);
+    usageCounts.set(chosen, (usageCounts.get(chosen) || 0) + 1);
+    return { ...item, imageUrl: chosen };
   });
 }
 

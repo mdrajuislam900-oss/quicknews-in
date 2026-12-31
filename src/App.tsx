@@ -878,19 +878,40 @@ export default function App() {
                     More headlines will appear here as the live feed updates.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {gridArticles.map((article) => (
-                      <ArticleCard
-                        key={article.id}
-                        article={article}
-                        viewsCount={getArticleStats(article.id)?.views ?? 0}
-                        onSelect={setSelectedArticle}
-                        speakingId={speakingId}
-                        isSpeechSupported={isSpeechSupported}
-                        onToggleSpeak={toggleSpeak}
-                        onOpenShareModal={setShareTarget}
-                      />
-                    ))}
+                  <div className="space-y-4 sm:space-y-5">
+                    {(() => {
+                      const feedImageUrls = filteredArticles
+                        .map((a) => a.imageUrl)
+                        .filter((u): u is string => Boolean(u));
+
+                      return gridArticles.map((article, idx) => {
+                        // Google Discover-style rhythm:
+                        // When HeroStory sits above: 3 compact horizontal cards → 1 full-width feature card → repeat.
+                        // When no HeroStory (e.g. Tech/Entertainment/Search): start with 1 feature card → 3 compact → repeat.
+                        const layout = heroArticle
+                          ? idx % 4 === 3
+                            ? 'feature'
+                            : 'compact'
+                          : idx % 4 === 0
+                            ? 'feature'
+                            : 'compact';
+
+                        return (
+                          <ArticleCard
+                            key={article.id}
+                            article={article}
+                            layout={layout}
+                            viewsCount={getArticleStats(article.id)?.views ?? 0}
+                            excludeFallbackUrls={feedImageUrls}
+                            onSelect={setSelectedArticle}
+                            speakingId={speakingId}
+                            isSpeechSupported={isSpeechSupported}
+                            onToggleSpeak={toggleSpeak}
+                            onOpenShareModal={setShareTarget}
+                          />
+                        );
+                      });
+                    })()}
                   </div>
                 )}
               </section>

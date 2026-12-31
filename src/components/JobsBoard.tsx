@@ -216,7 +216,8 @@ export function JobsBoard({
             const fallbackImage = getCategoryFallbackImage(
               'Jobs',
               undefined,
-              `${job.rawCategory || ''} ${job.title} ${job.summary}`
+              `${job.rawCategory || ''} ${job.title} ${job.summary}`,
+              filteredJobs.map((j) => j.imageUrl).filter((u): u is string => Boolean(u))
             );
 
             return (
