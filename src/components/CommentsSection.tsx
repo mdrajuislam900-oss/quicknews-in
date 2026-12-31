@@ -11,11 +11,12 @@ import { formatPubDate } from '../lib/firebaseRtdb';
 
 interface CommentsSectionProps {
   articleId: string;
+  onCountChange?: (count: number) => void;
 }
 
 const SAVED_NAME_KEY = 'quicknews-commenter-name-v1';
 
-export function CommentsSection({ articleId }: CommentsSectionProps) {
+export function CommentsSection({ articleId, onCountChange }: CommentsSectionProps) {
   const [comments, setComments] = useState<ArticleComment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export function CommentsSection({ articleId }: CommentsSectionProps) {
       articleId,
       (nextComments) => {
         setComments(nextComments);
+        onCountChange?.(nextComments.length);
         setIsLoading(false);
         setLoadError(null);
       },
@@ -52,7 +54,7 @@ export function CommentsSection({ articleId }: CommentsSectionProps) {
     return () => {
       unsubscribe();
     };
-  }, [articleId]);
+  }, [articleId, onCountChange]);
 
   const remainingChars = COMMENT_MAX_LENGTH - text.length;
 
@@ -95,8 +97,9 @@ export function CommentsSection({ articleId }: CommentsSectionProps) {
 
   return (
     <section
+      id="reader-comments"
       aria-label="Reader comments"
-      className="mt-10 pt-8 border-t border-[#e4e1d9] dark:border-[#2a2925]"
+      className="mt-10 pt-8 border-t border-[#e4e1d9] dark:border-[#2a2925] scroll-mt-20"
     >
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2">

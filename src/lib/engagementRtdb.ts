@@ -15,6 +15,7 @@ import { DEFAULT_RTDB_BASE_URL, getFirebaseDatabaseUrl } from './firebaseRtdb';
 
 const VIEWED_SESSION_KEY = 'quicknews-viewed-articles-v1';
 const LIKED_LOCAL_KEY = 'quicknews-liked-articles-v1';
+const DEVICE_ID_LOCAL_KEY = 'quicknews-device-id-v1';
 const COMMENT_COOLDOWN_MS = 5_000;
 export const COMMENT_MAX_LENGTH = 300;
 export const COMMENT_NAME_MAX_LENGTH = 40;
@@ -22,6 +23,7 @@ export const COMMENT_NAME_MAX_LENGTH = 40;
 export interface ArticleStats {
   views: number;
   likes: number;
+  commentsCount: number;
 }
 
 export interface ArticleComment {
@@ -29,6 +31,7 @@ export interface ArticleComment {
   name: string;
   text: string;
   createdAt: number;
+  deviceId?: string;
 }
 
 let cachedDb: Database | null = null;
@@ -68,6 +71,13 @@ export function sanitizeRtdbKey(rawId: string): string {
 function toSafeCount(raw: unknown): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return 0;
   return Math.floor(raw);
+}
+
+function countCommentsNode(raw: unknown): number {
+  if (!raw || typeof raw !== 'object') return 0;
+  return Object.values(raw as Record<string, unknown>).filter(
+    (entry) => entry && typeof entry === 'object'
+  ).length;
 }
 
 export function formatCompactCount(count: number): string {
@@ -119,6 +129,37 @@ function getSafeStorage(kind: 'local' | 'session'): Storage | null {
   }
 }
 
+/**
+ * Returns a stable anonymous device/reader ID stored in `localStorage`
+ * so likes and comments can be tracked per device without requiring login.
+ */
+export function getOrCreateDeviceId(): string {
+  const storage = getSafeStorage('local');
+  if (storage) {
+    try {
+      const existing = storage.getItem(DEVICE_ID_LOCAL_KEY);
+      if (existing && existing.length >= 6) return existing;
+    } catch {
+      // Ignore storage read errors.
+    }
+  }
+
+  const randomPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const deviceId = `qn-${randomPart}`;
+
+  if (storage) {
+    try {
+      storage.setItem(DEVICE_ID_LOCAL_KEY, deviceId);
+    } catch {
+      // Ignore storage write errors.
+    }
+  }
+  return deviceId;
+}
+
 export function isArticleLiked(articleId: string): boolean {
   const key = sanitizeRtdbKey(articleId);
   const liked = readStoredIdSet(getSafeStorage('local'), LIKED_LOCAL_KEY);
@@ -153,7 +194,8 @@ function markViewedInSession(articleId: string): void {
 }
 
 /**
- * Live listener on `news_stats` so every card displays accurate real-time view/like counts.
+ * Live listener on `articles` in Firebase Realtime Database so every feed card,
+ * hero story, and job card displays accurate real-time views, likes, and comments counts.
  */
 export function subscribeAllNewsStats(
   onChange: (statsMap: Record<string, ArticleStats>) => void
@@ -161,11 +203,14 @@ export function subscribeAllNewsStats(
   const db = getRtdb();
   if (!db) return () => {};
 
-  const statsRef = ref(db, 'news_stats');
+  const articlesRef = ref(db, 'articles');
   return onValue(
-    statsRef,
+    articlesRef,
     (snapshot) => {
-      const val = snapshot.val() as Record<string, { views?: unknown; likes?: unknown }> | null;
+      const val = snapshot.val() as Record<
+        string,
+        { views?: unknown; likes?: unknown; comments?: unknown }
+      > | null;
       if (!val || typeof val !== 'object') {
         onChange({});
         return;
@@ -176,18 +221,19 @@ export function subscribeAllNewsStats(
         next[key] = {
           views: toSafeCount(entry.views),
           likes: toSafeCount(entry.likes),
+          commentsCount: countCommentsNode(entry.comments),
         };
       }
       onChange(next);
     },
     (error) => {
-      console.warn('[QuickNews IN] Unable to subscribe to news_stats:', error.message);
+      console.warn('[QuickNews IN] Unable to subscribe to articles engagement:', error.message);
     }
   );
 }
 
 /**
- * Live listener on `news_stats/{articleId}` for an open article detail view.
+ * Live listener on `articles/{articleId}` for an open Reader Modal view.
  */
 export function subscribeArticleStats(
   articleId: string,
@@ -197,25 +243,31 @@ export function subscribeArticleStats(
   if (!db) return () => {};
 
   const key = sanitizeRtdbKey(articleId);
-  const articleRef = ref(db, `news_stats/${key}`);
+  const articleRef = ref(db, `articles/${key}`);
   return onValue(
     articleRef,
     (snapshot) => {
-      const val = snapshot.val() as { views?: unknown; likes?: unknown } | null;
+      const val = snapshot.val() as {
+        views?: unknown;
+        likes?: unknown;
+        comments?: unknown;
+      } | null;
       onChange({
         views: toSafeCount(val?.views),
         likes: toSafeCount(val?.likes),
+        commentsCount: countCommentsNode(val?.comments),
       });
     },
     (error) => {
-      console.warn(`[QuickNews IN] Unable to subscribe to stats for ${key}:`, error.message);
+      console.warn(`[QuickNews IN] Unable to subscribe to articles/${key}:`, error.message);
     }
   );
 }
 
 /**
- * Atomically increments `news_stats/{articleId}/views` once per browser session.
- * Uses both an in-memory guard (for React StrictMode) and `sessionStorage`.
+ * Atomically increments `articles/{articleId}/views` once per browser session.
+ * Uses both an in-memory guard and `sessionStorage`. Only invoked when a user
+ * explicitly clicks/opens an article inside the Reader Modal.
  */
 export async function recordArticleView(articleId: string): Promise<void> {
   const db = getRtdb();
@@ -228,7 +280,7 @@ export async function recordArticleView(articleId: string): Promise<void> {
   markViewedInSession(key);
 
   try {
-    const viewsRef = ref(db, `news_stats/${key}/views`);
+    const viewsRef = ref(db, `articles/${key}/views`);
     await runTransaction(viewsRef, (current) => toSafeCount(current) + 1);
   } catch (error) {
     console.warn(`[QuickNews IN] Could not increment view count for ${key}:`, error);
@@ -243,13 +295,14 @@ export async function recordArticleView(articleId: string): Promise<void> {
 }
 
 /**
- * Toggles like/unlike for an article using a Firebase RTDB transaction at
- * `news_stats/{articleId}/likes` and persists liked state in `localStorage`.
+ * Toggles like/unlike for an article using an atomic Firebase RTDB transaction at
+ * `articles/{articleId}/likes` and tracks per-device state in `localStorage`.
  */
 export async function toggleArticleLike(
   articleId: string
-): Promise<{ liked: boolean; likes: number | null }> {
+): Promise<{ liked: boolean; likes: number | null; deviceId: string }> {
   const db = getRtdb();
+  const deviceId = getOrCreateDeviceId();
   const currentlyLiked = isArticleLiked(articleId);
   const nextLiked = !currentlyLiked;
   const delta = nextLiked ? 1 : -1;
@@ -262,12 +315,12 @@ export async function toggleArticleLike(
   setArticleLikedLocally(key, nextLiked);
 
   try {
-    const likesRef = ref(db, `news_stats/${key}/likes`);
+    const likesRef = ref(db, `articles/${key}/likes`);
     const result = await runTransaction(likesRef, (current) =>
       Math.max(0, toSafeCount(current) + delta)
     );
     const updatedCount = result.snapshot.exists() ? toSafeCount(result.snapshot.val()) : null;
-    return { liked: nextLiked, likes: updatedCount };
+    return { liked: nextLiked, likes: updatedCount, deviceId };
   } catch (error) {
     // Revert local liked flag if the database transaction was rejected.
     setArticleLikedLocally(key, currentlyLiked);
@@ -278,7 +331,7 @@ export async function toggleArticleLike(
 }
 
 /**
- * Live listener on `news_comments/{articleId}/` returning latest comments first.
+ * Live listener on `articles/{articleId}/comments` returning latest comments first.
  */
 export function subscribeArticleComments(
   articleId: string,
@@ -293,7 +346,7 @@ export function subscribeArticleComments(
 
   const key = sanitizeRtdbKey(articleId);
   const commentsQuery = query(
-    ref(db, `news_comments/${key}`),
+    ref(db, `articles/${key}/comments`),
     orderByChild('createdAt'),
     limitToLast(100)
   );
@@ -303,7 +356,7 @@ export function subscribeArticleComments(
     (snapshot) => {
       const val = snapshot.val() as Record<
         string,
-        { name?: unknown; text?: unknown; createdAt?: unknown }
+        { name?: unknown; text?: unknown; createdAt?: unknown; deviceId?: unknown }
       > | null;
 
       if (!val || typeof val !== 'object') {
@@ -324,6 +377,7 @@ export function subscribeArticleComments(
             typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt)
               ? entry.createdAt
               : Date.now(),
+          deviceId: typeof entry.deviceId === 'string' ? entry.deviceId : undefined,
         }))
         .filter((c) => c.text.length > 0)
         .sort((a, b) => b.createdAt - a.createdAt);
@@ -338,7 +392,7 @@ export function subscribeArticleComments(
 }
 
 /**
- * Validates and posts a new comment under `news_comments/{articleId}/`.
+ * Validates and posts a new comment under `articles/{articleId}/comments` with `serverTimestamp()`.
  */
 export async function postArticleComment(
   articleId: string,
@@ -363,12 +417,14 @@ export async function postArticleComment(
   }
 
   const cleanName = (input.name ?? '').trim().slice(0, COMMENT_NAME_MAX_LENGTH) || 'Reader';
+  const deviceId = getOrCreateDeviceId();
   const key = sanitizeRtdbKey(articleId);
 
-  await push(ref(db, `news_comments/${key}`), {
+  await push(ref(db, `articles/${key}/comments`), {
     name: cleanName,
     text: cleanText,
     createdAt: serverTimestamp(),
+    deviceId,
   });
 
   lastCommentPostedAt = Date.now();

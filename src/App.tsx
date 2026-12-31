@@ -25,6 +25,7 @@ import {
   fetchQuickNewsFeed,
   formatPubDate,
   formatShortDate,
+  formatVacanciesSummary,
   getSourceHost,
   sanitizeHttpUrl,
 } from './lib/firebaseRtdb';
@@ -79,14 +80,22 @@ function matchesWbRegion(article: Article, wbRegion: WBRegionFilter): boolean {
 
 function jobToArticle(job: JobListing): Article {
   const safeUrl = sanitizeHttpUrl(job.applyUrl);
+  const deadline = job.applicationEndDate ?? job.lastDate ?? null;
+  const vacancySummary = formatVacanciesSummary(job.vacancies);
   const highlights: string[] = [];
   if (job.organization) highlights.push(`Organization: ${job.organization}`);
   if (job.department) highlights.push(`Department: ${job.department}`);
   if (job.location) highlights.push(`Location: ${job.location}`);
-  if (job.qualification) highlights.push(`Eligibility: ${job.qualification}`);
-  if (job.vacancies) highlights.push(`Vacancies: ${job.vacancies}`);
+  if (job.educationQualification ?? job.qualification) {
+    highlights.push(`Eligibility: ${job.educationQualification ?? job.qualification}`);
+  }
+  if (vacancySummary) highlights.push(`Vacancies: ${vacancySummary}`);
   if (job.salaryRange) highlights.push(`Compensation: ${job.salaryRange}`);
-  if (job.lastDate) highlights.push(`Last Date: ${formatShortDate(job.lastDate)}`);
+  if (deadline) {
+    highlights.push(
+      `Last Date: ${/^\d{4}-\d{2}-\d{2}/.test(deadline) ? formatShortDate(deadline) : deadline}`
+    );
+  }
 
   return {
     id: job.id,
@@ -96,16 +105,30 @@ function jobToArticle(job: JobListing): Article {
     category: 'India',
     displayCategory: job.rawCategory || job.category || 'Jobs',
     externalLink: safeUrl,
-    author: getSourceHost(safeUrl) ?? 'QuickNews IN Jobs Desk',
+    author: job.organization || getSourceHost(safeUrl) || 'QuickNews IN Jobs Desk',
     location: job.location || 'India',
     publishedAt: job.postedAt,
     readingTimeMinutes: 0,
     imageUrl: job.imageUrl,
+    logoUrl: job.logoUrl ?? null,
     graphicVariant: 'economy',
     graphicLabel: job.rawCategory || job.category || 'Jobs',
     highlights,
     body: job.summary ? [job.summary] : [],
     isJob: true,
+    jobDetails: {
+      pdfUrl: job.pdfUrl ?? null,
+      officialApplyUrl: job.officialApplyUrl ?? null,
+      applicationStartDate: job.applicationStartDate ?? null,
+      applicationEndDate: deadline,
+      vacancies: job.vacancies ?? { totalCount: null, postWise: [] },
+      educationQualification: job.educationQualification ?? job.qualification ?? null,
+      experienceCriteria: job.experienceCriteria ?? null,
+      organization: job.organization ?? null,
+      department: job.department ?? null,
+      location: job.location ?? null,
+      salaryRange: job.salaryRange ?? null,
+    },
     source: job.source,
   };
 }
@@ -531,31 +554,34 @@ export default function App() {
             return !prev;
           });
         }}
-        language={language}
-        onChangeLanguage={handleChangeLanguage}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
       />
 
       {/* Sleek Compact Cricket Scores Horizontal Ticker */}
       {!isLoading && liveScores.length > 0 && activeCategory !== 'Sports' && (
-        <CricketScoreTicker
-          matches={liveScores}
-          variant="ticker"
-          mode={scoresMode}
-          updatedAt={scoresUpdatedAt}
-          onOpenSports={() => {
-            handleSelectCategory('Sports');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-        />
+        <div translate="no" className="notranslate">
+          <CricketScoreTicker
+            matches={liveScores}
+            variant="ticker"
+            mode={scoresMode}
+            updatedAt={scoresUpdatedAt}
+            onOpenSports={() => {
+              handleSelectCategory('Sports');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        </div>
       )}
 
       {/* Top Leaderboard Ad Slot (stays collapsed to 0px unless a real ad fills) */}
       <AdSlot variant="leaderboard" slotId="top-leaderboard-banner" />
 
-      {/* Main Newsroom Layout */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-7 sm:pt-4 sm:pb-8">
+      {/* Main Newsroom Layout (kept untranslated so Reader language switcher translates only the open article) */}
+      <main
+        translate="no"
+        className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-7 sm:pt-4 sm:pb-8 notranslate"
+      >
         {isLoading ? (
           <div className="space-y-8 animate-pulse" aria-label="Loading live newsroom">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -608,6 +634,7 @@ export default function App() {
             <div className="xl:col-span-9 min-w-0">
               <JobsBoard
                 jobs={jobs}
+                statsMap={newsStats}
                 searchQuery={searchQuery}
                 onClearGlobalSearch={() => setSearchQuery('')}
                 onSelectJob={handleSelectJob}
@@ -742,6 +769,8 @@ export default function App() {
                 <HeroStory
                   article={heroArticle}
                   viewsCount={getArticleStats(heroArticle.id)?.views ?? 0}
+                  likesCount={getArticleStats(heroArticle.id)?.likes ?? 0}
+                  commentsCount={getArticleStats(heroArticle.id)?.commentsCount ?? 0}
                   badgeText={
                     activeCategory === 'Top News'
                       ? "Today's Top Stories"
@@ -895,23 +924,26 @@ export default function App() {
                         .filter((u): u is string => Boolean(u));
 
                       return gridArticles.map((article, idx) => {
-                        // Clean alternating news discovery rhythm:
-                        // With HeroStory lead above: compact -> feature -> compact -> feature...
-                        // Without HeroStory (topic/search tabs): feature -> compact -> feature -> compact...
+                        // Google Discover-style rhythm: 1 large hero-image card followed by 2 compact thumbnail-right cards.
+                        // When HeroStory sits above (Top News / WB / Global), lead the grid with 2 compact cards first
+                        // so the full page reads continuously as: Large -> Compact -> Compact -> Large -> Compact -> Compact.
                         const layout = heroArticle
-                          ? idx % 2 === 1
+                          ? idx % 3 === 2
                             ? 'feature'
                             : 'compact'
-                          : idx % 2 === 0
+                          : idx % 3 === 0
                             ? 'feature'
                             : 'compact';
 
+                        const cardStats = getArticleStats(article.id);
                         return (
                           <ArticleCard
                             key={article.id}
                             article={article}
                             layout={layout}
-                            viewsCount={getArticleStats(article.id)?.views ?? 0}
+                            viewsCount={cardStats?.views ?? 0}
+                            likesCount={cardStats?.likes ?? 0}
+                            commentsCount={cardStats?.commentsCount ?? 0}
                             excludeFallbackUrls={feedImageUrls}
                             onSelect={handleOpenArticle}
                             speakingId={speakingId}
@@ -981,19 +1013,23 @@ export default function App() {
         )}
       </main>
 
-      <Footer
-        onSelectCategory={handleSelectCategory}
-        onOpenLegal={(page) => setActiveLegalPage(page)}
-        onOpenAdmin={() => setIsAdminOpen(true)}
-        draftCount={drafts.length}
-      />
+      <div translate="no" className="notranslate">
+        <Footer
+          onSelectCategory={handleSelectCategory}
+          onOpenLegal={(page) => setActiveLegalPage(page)}
+          onOpenAdmin={() => setIsAdminOpen(true)}
+          draftCount={drafts.length}
+        />
+      </div>
 
-      {/* Full Article Distraction-Free Reader (used for local draft previews) */}
+      {/* Full Article In-App Reader Modal (preserves feed scroll position on close) */}
       {selectedArticle && (
         <ArticleReader
           article={selectedArticle}
           relatedArticles={relatedArticles}
           initialStats={getArticleStats(selectedArticle.id)}
+          language={language}
+          onChangeLanguage={handleChangeLanguage}
           onClose={() => setSelectedArticle(null)}
           onSelectArticle={handleOpenArticle}
           speakingId={speakingId}

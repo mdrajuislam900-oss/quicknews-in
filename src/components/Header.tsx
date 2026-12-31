@@ -1,7 +1,6 @@
-import { Globe, Moon, Search, Sun, X } from 'lucide-react';
+import { Moon, Search, Sun, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { formatEditionDate } from '../lib/firebaseRtdb';
-import { AppLanguage, LANGUAGE_OPTIONS } from '../lib/shareAndSpeech';
 import { CATEGORIES, NewsCategory } from '../types/news';
 import { QuickNewsLogo } from './QuickNewsLogo';
 
@@ -12,8 +11,6 @@ interface HeaderProps {
   onSearchChange: (value: string) => void;
   isSearchOpen: boolean;
   onToggleSearch: () => void;
-  language: AppLanguage;
-  onChangeLanguage: (lang: AppLanguage) => void;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -25,8 +22,6 @@ export function Header({
   onSearchChange,
   isSearchOpen,
   onToggleSearch,
-  language,
-  onChangeLanguage,
   isDark,
   onToggleTheme,
 }: HeaderProps) {
@@ -39,52 +34,21 @@ export function Header({
     }
   }, [isSearchOpen]);
 
-  const renderLanguageSwitcher = (compact = false) => (
-    <div
-      role="group"
-      aria-label="Select reading language"
-      className={`inline-flex items-center border border-[#dcd8ce] dark:border-[#2e2c27] bg-[#f4f2ec] dark:bg-[#171614] rounded-[3px] p-0.5 notranslate ${
-        compact ? 'text-[11px]' : 'text-[11.5px]'
-      }`}
-    >
-      <Globe
-        aria-hidden="true"
-        className="w-3 h-3 text-[#696660] dark:text-[#98958d] mx-1.5 shrink-0 hidden sm:block"
-      />
-      {LANGUAGE_OPTIONS.map((opt) => {
-        const isSelected = language === opt.code;
-        return (
-          <button
-            key={opt.code}
-            type="button"
-            onClick={() => onChangeLanguage(opt.code)}
-            aria-pressed={isSelected}
-            className={`px-2 py-1 rounded-[2px] leading-none transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626] ${
-              isSelected
-                ? 'bg-[#141413] text-white font-semibold dark:bg-[#f5f4f0] dark:text-[#141413]'
-                : 'text-[#4a4843] dark:text-[#b5b2aa] font-medium hover:text-[#141413] dark:hover:text-[#f5f4f0]'
-            }`}
-          >
-            {opt.shortLabel}
-          </button>
-        );
-      })}
-    </div>
-  );
-
   return (
-    <header className="sticky top-0 z-40 bg-[#fcfcfa]/95 dark:bg-[#0f0f0e]/95 backdrop-blur-sm border-b border-[#e4e1d9] dark:border-[#2a2925]">
+    <header
+      translate="no"
+      className="sticky top-0 z-40 bg-[#fcfcfa]/95 dark:bg-[#0f0f0e]/95 backdrop-blur-sm border-b border-[#e4e1d9] dark:border-[#2a2925] notranslate"
+    >
       {/* Masthead Row */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[84px] sm:h-[104px] flex items-center justify-between gap-3 sm:gap-4">
-        {/* Left: Live Date + Language Toggle on Desktop */}
-        <div className="hidden md:flex flex-col items-start gap-2 min-w-0 flex-1">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[76px] sm:h-[94px] flex items-center justify-between gap-3 sm:gap-4">
+        {/* Left: Live Date on Desktop */}
+        <div className="hidden md:flex flex-col items-start min-w-0 flex-1">
           <time
             dateTime={new Date().toISOString().slice(0, 10)}
             className="text-[11.5px] font-medium text-[#5a5853] dark:text-[#a8a59e] whitespace-nowrap tabular-nums"
           >
             {editionDate}
           </time>
-          {renderLanguageSwitcher()}
         </div>
 
         {/* Center: QuickNews IN Modern Inline SVG Logo (routes back to homepage) */}
@@ -125,14 +89,6 @@ export function Header({
             {isDark ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
           </button>
         </div>
-      </div>
-
-      {/* Mobile Language Toggle Strip */}
-      <div className="md:hidden border-t border-[#e4e1d9] dark:border-[#2a2925] bg-[#f8f7f3] dark:bg-[#131311] px-4 py-1.5 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-[#696660] dark:text-[#98958d] notranslate">
-          Language
-        </span>
-        {renderLanguageSwitcher(true)}
       </div>
 
       {/* Expandable Mobile/Tablet Search Bar */}

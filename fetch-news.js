@@ -507,6 +507,150 @@ const RESPONSE_SCHEMA = {
   },
 };
 
+const JOBS_RESPONSE_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      index: {
+        type: 'integer',
+        description: 'Zero-based index matching the input item.',
+      },
+      headline: {
+        type: 'string',
+        description: 'Clean, original, crisp English recruitment headline (under 110 characters).',
+      },
+      shortSummary: {
+        type: 'string',
+        description: 'Original 2-3 sentence factual English recruitment summary.',
+      },
+      category: {
+        type: 'string',
+        description: 'Concise job category label (e.g., Govt/PSU, Field & Ops, Private, Banking, Railways, Defence).',
+      },
+      organization: {
+        type: ['string', 'null'],
+        description: 'Recruiting organization name if explicitly stated, otherwise null.',
+      },
+      pdfUrl: {
+        type: ['string', 'null'],
+        description: 'Direct HTTPS URL to the official notification PDF ONLY if explicitly stated in the source; otherwise null.',
+      },
+      officialApplyUrl: {
+        type: ['string', 'null'],
+        description: 'Official recruitment portal HTTPS URL (e.g. wbpsc.gov.in, ssc.gov.in) ONLY if explicitly stated; otherwise null.',
+      },
+      applicationStartDate: {
+        type: ['string', 'null'],
+        description: 'Application start date (YYYY-MM-DD or explicit text) if stated; otherwise null.',
+      },
+      applicationEndDate: {
+        type: ['string', 'null'],
+        description: 'Application last/end date (YYYY-MM-DD or explicit text) if stated; otherwise null.',
+      },
+      vacancies: {
+        type: 'object',
+        properties: {
+          totalCount: {
+            type: ['integer', 'null'],
+            description: 'Total vacancy count integer if explicitly stated; otherwise null.',
+          },
+          postWise: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                postName: { type: 'string' },
+                count: { type: 'integer' },
+              },
+              required: ['postName', 'count'],
+            },
+          },
+        },
+        required: ['totalCount', 'postWise'],
+      },
+      educationQualification: {
+        type: ['string', 'null'],
+        description: 'Required educational qualification if explicitly stated; otherwise null.',
+      },
+      experienceCriteria: {
+        type: ['string', 'null'],
+        description: 'Experience criteria if explicitly stated; otherwise null.',
+      },
+    },
+    required: [
+      'index',
+      'headline',
+      'shortSummary',
+      'category',
+      'pdfUrl',
+      'officialApplyUrl',
+      'applicationStartDate',
+      'applicationEndDate',
+      'vacancies',
+      'educationQualification',
+      'experienceCriteria',
+    ],
+  },
+};
+
+function sanitizeNullableString(val) {
+  if (typeof val !== 'string') return null;
+  const cleaned = stripHtml(val);
+  if (!cleaned || cleaned.toLowerCase() === 'null' || cleaned.toLowerCase() === 'n/a') {
+    return null;
+  }
+  return cleaned;
+}
+
+function sanitizeNullableHttpUrl(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = decodeXmlEntities(val).trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeJobVacanciesPayload(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { totalCount: null, postWise: [] };
+  }
+  const totalCount =
+    typeof raw.totalCount === 'number' && Number.isFinite(raw.totalCount) && raw.totalCount >= 0
+      ? Math.floor(raw.totalCount)
+      : null;
+  const postWise = Array.isArray(raw.postWise)
+    ? raw.postWise
+        .filter((item) => item && typeof item === 'object')
+        .map((item) => ({
+          postName: stripHtml(String(item.postName || '')),
+          count:
+            typeof item.count === 'number' && Number.isFinite(item.count) && item.count >= 0
+              ? Math.floor(item.count)
+              : 0,
+        }))
+        .filter((item) => item.postName.length > 0 && item.count > 0)
+    : [];
+  return { totalCount, postWise };
+}
+
+function emptyJobStructuredFields() {
+  return {
+    organization: null,
+    pdfUrl: null,
+    officialApplyUrl: null,
+    applicationStartDate: null,
+    applicationEndDate: null,
+    vacancies: { totalCount: null, postWise: [] },
+    educationQualification: null,
+    experienceCriteria: null,
+  };
+}
+
 function logWarning(message) {
   console.warn(`::warning::${message}`);
 }
@@ -928,6 +1072,7 @@ function buildSanitizedRssItems(sectionKey, defaultCategory, rawItems) {
       link: original.link,
       pubDate: original.pubDate,
       imageUrl: original.imageUrl || '',
+      ...(sectionKey === 'jobs' ? emptyJobStructuredFields() : {}),
     };
   });
   return assignVariedSectionImages(sectionKey, mapped);
@@ -963,7 +1108,7 @@ async function rewriteSectionWithGemini(
 
   const systemInstruction =
     sectionKey === 'jobs'
-      ? 'You are the Jobs & Recruitment editor for QuickNews IN. Rewrite each Indian/West Bengal recruitment alert into clean, original, factual English JSON. Mention the recruiting organization, role, or exam clearly when present. Do not invent dates, fees, or URLs. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 factual sentences.'
+      ? 'You are the Jobs & Recruitment editor for QuickNews IN. Rewrite each Indian/West Bengal recruitment alert into clean, original, factual English JSON and extract structured fields (organization, pdfUrl, officialApplyUrl, applicationStartDate, applicationEndDate, vacancies { totalCount, postWise }, educationQualification, experienceCriteria). CRITICAL: Use null for any missing field and empty array [] for postWise when unknown — NEVER guess, fabricate, or invent PDF links, official URLs, dates, or vacancy counts. Keep headlines crisp and under 105 characters, and shortSummary to 2-3 factual sentences.'
       : sectionKey === 'wb'
         ? 'You are the West Bengal desk editor for QuickNews IN. Rewrite each West Bengal / Kolkata RSS headline and snippet into clean, original, neutral English journalism. Do not copy publisher branding or suffix tags like "- The Hindu". Keep headlines crisp and under 105 characters, and shortSummary to 2-3 concise factual sentences.'
         : sectionKey === 'global'
@@ -988,7 +1133,7 @@ async function rewriteSectionWithGemini(
             response_format: {
               type: 'text',
               mime_type: 'application/json',
-              schema: RESPONSE_SCHEMA,
+              schema: sectionKey === 'jobs' ? JOBS_RESPONSE_SCHEMA : RESPONSE_SCHEMA,
             },
           },
           { signal, maxRetries: 0, timeout: callTimeoutMs }
@@ -1033,6 +1178,20 @@ async function rewriteSectionWithGemini(
           : defaultCategory;
       const category = inferCategory(sectionKey, rawCat, headline, shortSummary);
 
+      const jobExtras =
+        sectionKey === 'jobs'
+          ? {
+              organization: sanitizeNullableString(aiEntry?.organization),
+              pdfUrl: sanitizeNullableHttpUrl(aiEntry?.pdfUrl),
+              officialApplyUrl: sanitizeNullableHttpUrl(aiEntry?.officialApplyUrl),
+              applicationStartDate: sanitizeNullableString(aiEntry?.applicationStartDate),
+              applicationEndDate: sanitizeNullableString(aiEntry?.applicationEndDate),
+              vacancies: normalizeJobVacanciesPayload(aiEntry?.vacancies),
+              educationQualification: sanitizeNullableString(aiEntry?.educationQualification),
+              experienceCriteria: sanitizeNullableString(aiEntry?.experienceCriteria),
+            }
+          : {};
+
       return {
         id: makeItemId(sectionKey, original.link, index),
         headline,
@@ -1041,6 +1200,7 @@ async function rewriteSectionWithGemini(
         link: original.link,
         pubDate: original.pubDate,
         imageUrl: original.imageUrl || '',
+        ...jobExtras,
       };
     });
     return assignVariedSectionImages(sectionKey, mapped);

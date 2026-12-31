@@ -8,7 +8,7 @@ const daysFromNow = (d: number) => {
 
 /**
  * Fallback Jobs & Recruitment board data under `/jobs` schema.
- * Replace or extend directly inside Firebase Realtime Database `/jobs/{id}`.
+ * Uses `null` whenever an official PDF, date, or experience criterion is not supplied.
  */
 export const SAMPLE_JOBS: JobListing[] = [
   {
@@ -21,7 +21,19 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: 'Madhyamik (10th) or Higher Secondary with computer typing proficiency',
     postedAt: daysAgo(1),
     lastDate: daysFromNow(18),
-    vacancies: '1,420 Posts',
+    pdfUrl: null,
+    officialApplyUrl: 'https://wbpsc.gov.in/',
+    applicationStartDate: daysAgo(4).slice(0, 10),
+    applicationEndDate: daysFromNow(18),
+    vacancies: {
+      totalCount: 1420,
+      postWise: [
+        { postName: 'Lower Division Clerk', count: 920 },
+        { postName: 'Data Assistant', count: 500 },
+      ],
+    },
+    educationQualification: 'Madhyamik (10th) or Higher Secondary with computer typing proficiency',
+    experienceCriteria: null,
     salaryRange: 'Pay Level 6 (₹22,700 – ₹58,500)',
     applyUrl: 'https://wbpsc.gov.in/',
     summary:
@@ -38,7 +50,19 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: 'ITI (Electrician / Wireman) or Diploma in Electrical Engineering',
     postedAt: daysAgo(2),
     lastDate: daysFromNow(12),
-    vacancies: '380 Posts',
+    pdfUrl: null,
+    officialApplyUrl: 'https://www.wbsedcl.in/',
+    applicationStartDate: daysAgo(6).slice(0, 10),
+    applicationEndDate: daysFromNow(12),
+    vacancies: {
+      totalCount: 380,
+      postWise: [
+        { postName: 'Sub-Station Operator', count: 210 },
+        { postName: 'Junior Field Technician', count: 170 },
+      ],
+    },
+    educationQualification: 'ITI (Electrician / Wireman) or Diploma in Electrical Engineering',
+    experienceCriteria: null,
     salaryRange: '₹27,400 – ₹48,900 + Allowances',
     applyUrl: 'https://www.wbsedcl.in/',
     summary:
@@ -55,7 +79,20 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: '10th Pass (50% min.) with NCVT / SCVT ITI certificate in relevant trade',
     postedAt: daysAgo(2),
     lastDate: daysFromNow(9),
-    vacancies: '2,150 Slots',
+    pdfUrl: null,
+    officialApplyUrl: 'https://rrcer.org/',
+    applicationStartDate: daysAgo(10).slice(0, 10),
+    applicationEndDate: daysFromNow(9),
+    vacancies: {
+      totalCount: 2150,
+      postWise: [
+        { postName: 'Howrah Division', count: 780 },
+        { postName: 'Sealdah Division', count: 690 },
+        { postName: 'Malda & Asansol', count: 680 },
+      ],
+    },
+    educationQualification: '10th Pass (50% min.) with NCVT / SCVT ITI certificate in relevant trade',
+    experienceCriteria: null,
     salaryRange: 'Monthly Apprentice Stipend per Norms',
     applyUrl: 'https://rrcer.org/',
     summary:
@@ -72,7 +109,19 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: 'B.Sc. Nursing / GNM or Graduate in Public Health / Life Sciences',
     postedAt: daysAgo(3),
     lastDate: daysFromNow(22),
-    vacancies: '640 Posts',
+    pdfUrl: null,
+    officialApplyUrl: 'https://www.wbhealth.gov.in/',
+    applicationStartDate: daysAgo(3).slice(0, 10),
+    applicationEndDate: daysFromNow(22),
+    vacancies: {
+      totalCount: 640,
+      postWise: [
+        { postName: 'Community Health Officer', count: 440 },
+        { postName: 'Block Programme Assistant', count: 200 },
+      ],
+    },
+    educationQualification: 'B.Sc. Nursing / GNM or Graduate in Public Health / Life Sciences',
+    experienceCriteria: null,
     salaryRange: '₹25,000 fixed + Performance Incentives',
     applyUrl: 'https://www.wbhealth.gov.in/',
     summary:
@@ -89,7 +138,19 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: '3-Year Diploma in Chemical / Mechanical / Electrical Engineering',
     postedAt: daysAgo(4),
     lastDate: daysFromNow(14),
-    vacancies: '145 Posts',
+    pdfUrl: null,
+    officialApplyUrl: 'https://iocl.com/latest-job-opening',
+    applicationStartDate: daysAgo(5).slice(0, 10),
+    applicationEndDate: daysFromNow(14),
+    vacancies: {
+      totalCount: 145,
+      postWise: [
+        { postName: 'Production Assistant', count: 95 },
+        { postName: 'Pipeline Technician', count: 50 },
+      ],
+    },
+    educationQualification: '3-Year Diploma in Chemical / Mechanical / Electrical Engineering',
+    experienceCriteria: 'Minimum 1 year post-qualification experience in relevant plant operations',
     salaryRange: '₹25,000 – ₹1,05,000 (IDA Scale)',
     applyUrl: 'https://iocl.com/latest-job-opening',
     summary:
@@ -106,7 +167,16 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: 'B.Tech / BCA / MCA with React, TypeScript, and REST API fundamentals',
     postedAt: daysAgo(1),
     lastDate: daysFromNow(25),
-    vacancies: '18 Roles',
+    pdfUrl: null,
+    officialApplyUrl: 'https://www.ncs.gov.in/',
+    applicationStartDate: daysAgo(1).slice(0, 10),
+    applicationEndDate: daysFromNow(25),
+    vacancies: {
+      totalCount: 18,
+      postWise: [],
+    },
+    educationQualification: 'B.Tech / BCA / MCA with React, TypeScript, and REST API fundamentals',
+    experienceCriteria: '0–2 years web engineering experience',
     salaryRange: '₹6.5 – ₹11.0 LPA',
     applyUrl: 'https://www.ncs.gov.in/',
     summary:
@@ -123,7 +193,16 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: 'Higher Secondary (12th) or ITI; valid two-wheeler licence preferred',
     postedAt: daysAgo(3),
     lastDate: daysFromNow(16),
-    vacancies: '95 Roles',
+    pdfUrl: null,
+    officialApplyUrl: 'https://www.ncs.gov.in/',
+    applicationStartDate: null,
+    applicationEndDate: daysFromNow(16),
+    vacancies: {
+      totalCount: 95,
+      postWise: [],
+    },
+    educationQualification: 'Higher Secondary (12th) or ITI; valid two-wheeler licence preferred',
+    experienceCriteria: null,
     salaryRange: '₹18,500 – ₹24,000 / month + Travel',
     applyUrl: 'https://www.ncs.gov.in/',
     summary:
@@ -140,7 +219,16 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: 'Any Graduate with strong Excel/Sheets skills; Bengali & Hindi fluency a plus',
     postedAt: daysAgo(5),
     lastDate: daysFromNow(20),
-    vacancies: '30 Roles',
+    pdfUrl: null,
+    officialApplyUrl: 'https://www.ncs.gov.in/',
+    applicationStartDate: null,
+    applicationEndDate: daysFromNow(20),
+    vacancies: {
+      totalCount: 30,
+      postWise: [],
+    },
+    educationQualification: 'Any Graduate with strong Excel/Sheets skills; Bengali & Hindi fluency a plus',
+    experienceCriteria: null,
     salaryRange: '₹3.8 – ₹5.5 LPA',
     applyUrl: 'https://www.ncs.gov.in/',
     summary:
@@ -157,7 +245,19 @@ export const SAMPLE_JOBS: JobListing[] = [
     qualification: '10th / 12th Pass from a recognised board as per post category',
     postedAt: daysAgo(6),
     lastDate: daysFromNow(11),
-    vacancies: '3,200+ All-India Posts',
+    pdfUrl: null,
+    officialApplyUrl: 'https://ssc.gov.in/',
+    applicationStartDate: daysAgo(12).slice(0, 10),
+    applicationEndDate: daysFromNow(11),
+    vacancies: {
+      totalCount: 3200,
+      postWise: [
+        { postName: 'Multi-Tasking Staff (MTS)', count: 2100 },
+        { postName: 'Junior Secretariat Assistant', count: 1100 },
+      ],
+    },
+    educationQualification: '10th / 12th Pass from a recognised board as per post category',
+    experienceCriteria: null,
     salaryRange: 'Pay Level 1–2 (Central Scales)',
     applyUrl: 'https://ssc.gov.in/',
     summary:

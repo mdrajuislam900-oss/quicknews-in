@@ -1,18 +1,35 @@
-import { ArrowRight, Briefcase, Calendar, GraduationCap, MapPin, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  Briefcase,
+  Calendar,
+  Eye,
+  GraduationCap,
+  Heart,
+  MapPin,
+  MessageSquare,
+  RefreshCw,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
+import {
+  ArticleStats,
+  formatCompactCount,
+  formatViewsLabel,
+  sanitizeRtdbKey,
+} from '../lib/engagementRtdb';
 import {
   formatPubDate,
   formatShortDate,
+  formatVacanciesSummary,
   getDaysRemaining,
   getSourceHost,
   sanitizeHttpUrl,
 } from '../lib/firebaseRtdb';
 import { JobListing } from '../types/news';
-import { ArticleMedia } from './ArticleMedia';
+import { JobOrgVisual } from './JobOrgVisual';
 
 interface JobsBoardProps {
   jobs: JobListing[];
+  statsMap?: Record<string, ArticleStats>;
   searchQuery: string;
   onClearGlobalSearch: () => void;
   onSelectJob: (job: JobListing) => void;
@@ -31,6 +48,7 @@ const CATEGORY_BADGE_STYLE: Record<JobListing['category'], string> = {
 
 export function JobsBoard({
   jobs,
+  statsMap = {},
   searchQuery,
   onClearGlobalSearch,
   onSelectJob,
@@ -207,18 +225,20 @@ export function JobsBoard({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
           {filteredJobs.map((job) => {
-            const safeApplyUrl = sanitizeHttpUrl(job.applyUrl);
+            const safeApplyUrl = sanitizeHttpUrl(job.officialApplyUrl ?? job.applyUrl);
             const sourceHost = getSourceHost(safeApplyUrl);
             const postedLabel = formatPubDate(job.postedAt);
-            const hasMetaRows = Boolean(job.location || job.qualification || job.lastDate);
-            const daysLeft = job.lastDate ? getDaysRemaining(job.lastDate) : null;
+            const deadline = job.applicationEndDate ?? job.lastDate ?? null;
+            const qualificationLabel = job.educationQualification ?? job.qualification ?? null;
+            const hasMetaRows = Boolean(job.location || qualificationLabel || deadline);
+            const daysLeft = deadline && /^\d{4}-\d{2}-\d{2}/.test(deadline) ? getDaysRemaining(deadline) : null;
             const closingSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 10;
-            const fallbackImage = getCategoryFallbackImage(
-              'Jobs',
-              undefined,
-              `${job.rawCategory || ''} ${job.title} ${job.summary}`,
-              filteredJobs.map((j) => j.imageUrl).filter((u): u is string => Boolean(u))
-            );
+            const vacancyLabel = formatVacanciesSummary(job.vacancies);
+            const jobStats = statsMap[sanitizeRtdbKey(job.id)] ?? {
+              views: 0,
+              likes: 0,
+              commentsCount: 0,
+            };
 
             return (
               <article
@@ -232,16 +252,17 @@ export function JobsBoard({
                 }}
                 role="button"
                 tabIndex={0}
-                className="group flex flex-col h-full bg-white dark:bg-[#141412] border border-[#e4e1d9] dark:border-[#292824] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:border-[#cfcac0] dark:hover:border-[#3e3c35] hover:shadow-[0_8px_22px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_22px_rgba(0,0,0,0.3)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
+                className="group flex flex-col h-full bg-white dark:bg-[#161614] border border-[#e4e1d9] dark:border-[#262521] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.025)] hover:border-[#cfcac0] dark:hover:border-[#3e3c35] hover:shadow-[0_8px_22px_rgba(0,0,0,0.06)] dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.42)] transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
               >
-                {/* Cohesive editorial banner image */}
-                <ArticleMedia
-                  src={job.imageUrl}
-                  fallbackSrc={fallbackImage}
-                  alt={job.title}
-                  variant="economy"
-                  label={job.rawCategory || job.category}
-                  aspectClassName="aspect-[16/9]"
+                {/* Accurate Organization Crest / Official Logo Banner (no unrelated stock photos) */}
+                <JobOrgVisual
+                  organization={job.organization}
+                  title={job.title}
+                  department={job.department}
+                  summary={job.summary}
+                  rawCategory={job.rawCategory || job.category}
+                  logoUrl={job.logoUrl}
+                  variant="banner"
                 />
 
                 <div className="flex flex-col flex-1 p-5">
@@ -292,20 +313,20 @@ export function JobsBoard({
                           <dd className="text-[#2c2b28] dark:text-[#e5e3dc]">{job.location}</dd>
                         </div>
                       )}
-                      {job.qualification && (
+                      {qualificationLabel && (
                         <div className="flex items-start gap-2">
                           <GraduationCap className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0 mt-0.5" />
                           <dt className="sr-only">Qualification</dt>
-                          <dd className="text-[#3f3d38] dark:text-[#d2cfc7]">{job.qualification}</dd>
+                          <dd className="text-[#3f3d38] dark:text-[#d2cfc7] line-clamp-2">{qualificationLabel}</dd>
                         </div>
                       )}
-                      {job.lastDate && (
+                      {deadline && (
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
                           <div className="flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-[#76746e] dark:text-[#8f8c85] shrink-0" />
                             <dt className="text-[#696660] dark:text-[#98958d]">Last Date:</dt>
                             <dd className="font-semibold text-[#141413] dark:text-[#f5f4f0] tabular-nums">
-                              {formatShortDate(job.lastDate)}
+                              {/^\d{4}-\d{2}-\d{2}/.test(deadline) ? formatShortDate(deadline) : deadline}
                             </dd>
                           </div>
                           {closingSoon && (
@@ -319,28 +340,51 @@ export function JobsBoard({
                   )}
 
                   {/* Bottom Action Footer */}
-                  <div className="mt-5 pt-4 flex items-center justify-between gap-3 border-t border-[#efede7] dark:border-[#24231f]">
-                    <div className="min-w-0 text-xs">
-                      {job.vacancies ? (
-                        <p className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc] tabular-nums truncate">
-                          {job.vacancies}
-                        </p>
-                      ) : sourceHost ? (
-                        <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
-                          Source: {sourceHost}
-                        </p>
-                      ) : null}
-                      {job.salaryRange && (
-                        <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
-                          {job.salaryRange}
-                        </p>
+                  <div className="mt-5 pt-4 flex flex-col gap-3 border-t border-[#efede7] dark:border-[#24231f]">
+                    <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#696660] dark:text-[#98958d]">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+                        <span className="inline-flex items-center gap-1" title={formatViewsLabel(jobStats.views)}>
+                          <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{formatViewsLabel(jobStats.views)}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Heart className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{formatCompactCount(jobStats.likes)}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MessageSquare className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{formatCompactCount(jobStats.commentsCount)}</span>
+                        </span>
+                      </div>
+                      {sourceHost && (
+                        <span className="text-[11px] truncate max-w-[140px]">
+                          {sourceHost}
+                        </span>
                       )}
                     </div>
 
-                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-gradient-to-r from-[#dc2626] to-[#ea580c] group-hover:from-[#b91c1c] group-hover:to-[#c2410c] text-white text-xs font-bold tracking-wide transition-all whitespace-nowrap shrink-0">
-                      <span>View Details</span>
-                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                    </span>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 text-xs">
+                        {vacancyLabel ? (
+                          <p className="font-semibold text-[#1f1e1c] dark:text-[#e5e3dc] tabular-nums truncate">
+                            {vacancyLabel}
+                          </p>
+                        ) : job.salaryRange ? (
+                          <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
+                            {job.salaryRange}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[#696660] dark:text-[#98958d] truncate">
+                            Open details inside app
+                          </p>
+                        )}
+                      </div>
+
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-[#dc2626] to-[#ea580c] group-hover:from-[#b91c1c] group-hover:to-[#c2410c] text-white text-xs font-bold tracking-wide transition-all whitespace-nowrap shrink-0">
+                        <span>View Details</span>
+                        <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
                   </div>
                 </div>
               </article>

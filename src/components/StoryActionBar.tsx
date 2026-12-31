@@ -1,5 +1,5 @@
 import { Check, Link2, MessageCircle, Share2, Square, Volume2 } from 'lucide-react';
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import {
   buildStoryShareUrl,
   buildWhatsAppShareHref,
@@ -17,6 +17,7 @@ interface StoryActionBarProps {
   isSpeechSupported?: boolean;
   onToggleSpeak?: (id: string, text: string) => void;
   onOpenShareModal?: (target: ShareTarget) => void;
+  leadingControls?: ReactNode;
   compact?: boolean;
 }
 
@@ -30,6 +31,7 @@ export function StoryActionBar({
   isSpeechSupported = true,
   onToggleSpeak,
   onOpenShareModal,
+  leadingControls,
   compact = false,
 }: StoryActionBarProps) {
   const [copied, setCopied] = useState(false);
@@ -81,6 +83,7 @@ export function StoryActionBar({
       className="flex flex-wrap items-center gap-1.5 notranslate"
       onClick={(e) => e.stopPropagation()}
     >
+      {leadingControls}
       {isSpeechSupported && onToggleSpeak && (
         <button
           type="button"

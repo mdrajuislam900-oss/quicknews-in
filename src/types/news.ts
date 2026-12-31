@@ -25,6 +25,30 @@ export type JobCategory = Exclude<JobFilterCategory, 'All Jobs'>;
 
 export type GraphicVariant = 'policy' | 'economy' | 'digital' | 'athletics' | 'culture';
 
+export interface JobPostWiseVacancy {
+  postName: string;
+  count: number;
+}
+
+export interface JobVacancies {
+  totalCount: number | null;
+  postWise: JobPostWiseVacancy[];
+}
+
+export interface JobDetails {
+  pdfUrl: string | null;
+  officialApplyUrl: string | null;
+  applicationStartDate: string | null;
+  applicationEndDate: string | null;
+  vacancies: JobVacancies;
+  educationQualification: string | null;
+  experienceCriteria: string | null;
+  organization?: string | null;
+  department?: string | null;
+  location?: string | null;
+  salaryRange?: string | null;
+}
+
 export interface QuickNewsFeedItem {
   id?: string;
   headline: string;
@@ -33,6 +57,18 @@ export interface QuickNewsFeedItem {
   link?: string;
   pubDate?: string;
   imageUrl?: string;
+  logoUrl?: string | null;
+  organization?: string | null;
+  department?: string | null;
+  location?: string | null;
+  salaryRange?: string | null;
+  pdfUrl?: string | null;
+  officialApplyUrl?: string | null;
+  applicationStartDate?: string | null;
+  applicationEndDate?: string | null;
+  vacancies?: JobVacancies | string | null;
+  educationQualification?: string | null;
+  experienceCriteria?: string | null;
 }
 
 export interface QuickNewsPayload {
@@ -67,6 +103,8 @@ export interface Article {
   featured?: boolean;
   isTopStory?: boolean;
   isJob?: boolean;
+  jobDetails?: JobDetails;
+  logoUrl?: string | null;
   region?: Exclude<WBRegionFilter, 'All WB'>;
   source?: 'firebase' | 'sample' | 'published-draft';
 }
@@ -80,19 +118,26 @@ export interface DraftArticle extends Omit<Article, 'publishedAt' | 'featured'> 
 export interface JobListing {
   id: string;
   title: string;
-  organization?: string;
-  department?: string;
+  organization?: string | null;
+  department?: string | null;
   category: JobCategory;
   rawCategory?: string;
-  location?: string;
-  qualification?: string;
+  location?: string | null;
+  qualification?: string | null;
   postedAt: string; // ISO 8601 timestamp or RSS date string
-  lastDate?: string; // ISO 8601 date string (YYYY-MM-DD)
-  vacancies?: string;
-  salaryRange?: string;
+  lastDate?: string | null; // ISO 8601 date string (YYYY-MM-DD)
+  pdfUrl: string | null;
+  officialApplyUrl: string | null;
+  applicationStartDate: string | null;
+  applicationEndDate: string | null;
+  vacancies: JobVacancies;
+  educationQualification: string | null;
+  experienceCriteria: string | null;
+  salaryRange?: string | null;
   applyUrl: string;
   summary: string;
   imageUrl?: string;
+  logoUrl?: string | null;
   source?: 'firebase' | 'sample';
 }
 

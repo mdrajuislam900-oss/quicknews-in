@@ -1,7 +1,7 @@
-import { ArrowRight, Eye } from 'lucide-react';
+import { ArrowRight, Eye, Heart, MessageSquare } from 'lucide-react';
 import { useRef } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
-import { formatViewsLabel } from '../lib/engagementRtdb';
+import { formatCompactCount, formatViewsLabel } from '../lib/engagementRtdb';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
@@ -15,6 +15,8 @@ interface ArticleCardProps {
   onSelect: (article: Article) => void;
   layout?: ArticleCardLayout;
   viewsCount?: number;
+  likesCount?: number;
+  commentsCount?: number;
   excludeFallbackUrls?: string[];
   speakingId?: string | null;
   isSpeechSupported?: boolean;
@@ -27,6 +29,8 @@ export function ArticleCard({
   onSelect,
   layout = 'grid',
   viewsCount = 0,
+  likesCount = 0,
+  commentsCount = 0,
   excludeFallbackUrls = [],
   speakingId,
   isSpeechSupported = false,
@@ -132,6 +136,14 @@ export function ArticleCard({
               >
                 <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span>{formatViewsLabel(viewsCount)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <Heart className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(likesCount)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <MessageSquare className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(commentsCount)}</span>
               </span>
             </div>
           </div>
@@ -247,6 +259,14 @@ export function ArticleCard({
                 <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{formatViewsLabel(viewsCount)}</span>
               </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <Heart className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(likesCount)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(commentsCount)}</span>
+              </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -340,6 +360,14 @@ export function ArticleCard({
               >
                 <Eye className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span>{formatViewsLabel(viewsCount)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <Heart className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(likesCount)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <MessageSquare className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(commentsCount)}</span>
               </span>
             </div>
             <span className="inline-flex items-center gap-1 font-semibold text-[#141413] dark:text-[#f2f1ed] group-hover:text-[#dc2626] dark:group-hover:text-[#fb923c] transition-colors whitespace-nowrap shrink-0">

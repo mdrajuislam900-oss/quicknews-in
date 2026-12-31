@@ -24,6 +24,8 @@ import {
   GraphicVariant,
   JobCategory,
   JobListing,
+  JobPostWiseVacancy,
+  JobVacancies,
   QuickNewsFeedItem,
   QuickNewsPayload,
   WBRegionFilter,
@@ -414,6 +416,67 @@ function normalizeFeedArticle(
   };
 }
 
+function normalizeNullableString(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = cleanNewsText(raw);
+  if (!cleaned || cleaned.toLowerCase() === 'null' || cleaned.toLowerCase() === 'n/a') {
+    return null;
+  }
+  return cleaned;
+}
+
+function normalizeJobVacancies(raw: unknown): JobVacancies {
+  if (!raw) {
+    return { totalCount: null, postWise: [] };
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as { totalCount?: unknown; postWise?: unknown };
+    const totalCount =
+      typeof obj.totalCount === 'number' && Number.isFinite(obj.totalCount) && obj.totalCount >= 0
+        ? Math.floor(obj.totalCount)
+        : null;
+    const postWise: JobPostWiseVacancy[] = Array.isArray(obj.postWise)
+      ? obj.postWise
+          .filter((item): item is { postName?: unknown; count?: unknown } =>
+            Boolean(item && typeof item === 'object')
+          )
+          .map((item) => ({
+            postName: cleanNewsText(typeof item.postName === 'string' ? item.postName : ''),
+            count:
+              typeof item.count === 'number' && Number.isFinite(item.count) && item.count >= 0
+                ? Math.floor(item.count)
+                : 0,
+          }))
+          .filter((item) => item.postName.length > 0 && item.count > 0)
+      : [];
+    return { totalCount, postWise };
+  }
+  if (typeof raw === 'string') {
+    const match = raw.replace(/,/g, '').match(/\b(\d{1,6})\b/);
+    return {
+      totalCount: match ? Number.parseInt(match[1], 10) : null,
+      postWise: [],
+    };
+  }
+  return { totalCount: null, postWise: [] };
+}
+
+export function formatVacanciesSummary(vacancies?: JobVacancies | null): string | null {
+  if (!vacancies) return null;
+  if (typeof vacancies.totalCount === 'number' && vacancies.totalCount > 0) {
+    return `${vacancies.totalCount.toLocaleString('en-IN')} ${
+      vacancies.totalCount === 1 ? 'Vacancy' : 'Vacancies'
+    }`;
+  }
+  if (Array.isArray(vacancies.postWise) && vacancies.postWise.length > 0) {
+    const sum = vacancies.postWise.reduce((acc, p) => acc + (p.count > 0 ? p.count : 0), 0);
+    if (sum > 0) {
+      return `${sum.toLocaleString('en-IN')} ${sum === 1 ? 'Vacancy' : 'Vacancies'}`;
+    }
+  }
+  return null;
+}
+
 function normalizeFeedJob(item: QuickNewsFeedItem, index: number): JobListing {
   const title = cleanNewsText(item.headline);
   const summary = cleanNewsSummary(item.shortSummary, title);
@@ -427,15 +490,42 @@ function normalizeFeedJob(item: QuickNewsFeedItem, index: number): JobListing {
       ? sanitizedExternalImg
       : undefined;
 
+  const pdfUrl = sanitizeHttpUrl(item.pdfUrl) ?? null;
+  const officialApplyUrl = sanitizeHttpUrl(item.officialApplyUrl) ?? null;
+  const applicationStartDate = normalizeNullableString(item.applicationStartDate);
+  const applicationEndDate = normalizeNullableString(item.applicationEndDate);
+  const educationQualification = normalizeNullableString(item.educationQualification);
+  const experienceCriteria = normalizeNullableString(item.experienceCriteria);
+  const organization = normalizeNullableString(item.organization);
+  const department = normalizeNullableString(item.department);
+  const location = normalizeNullableString(item.location);
+  const salaryRange = normalizeNullableString(item.salaryRange);
+  const logoUrl = sanitizeHttpUrl(item.logoUrl) ?? null;
+  const vacancies = normalizeJobVacancies(item.vacancies);
+
   return {
     id,
     title,
+    organization,
+    department,
     category: mapJobCategory(rawCategory, title, summary),
     rawCategory: rawCategory || 'Government Jobs',
+    location,
+    qualification: educationQualification,
     postedAt: cleanNewsText(item.pubDate),
+    lastDate: applicationEndDate,
+    pdfUrl,
+    officialApplyUrl,
+    applicationStartDate,
+    applicationEndDate,
+    vacancies,
+    educationQualification,
+    experienceCriteria,
+    salaryRange,
     applyUrl,
     summary,
     imageUrl: realExternalImg,
+    logoUrl,
     source: 'firebase',
   };
 }
@@ -454,7 +544,7 @@ export interface FetchQuickNewsResult {
  * Fetches live Top News, West Bengal news, Jobs, Global/World, Tech, and
  * Entertainment news directly from Firebase RTDB `/quicknews.json`. Cleans raw
  * HTML entities, filters unrelated noise, infers accurate topic categories, and
- * assigns varied topic-appropriate visuals when RSS items omit publisher photos.
+ * assigns unique topic-appropriate visuals via a shared per-feed-load `usedImageUrls` Set.
  */
 export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
   const response = await fetch(getQuickNewsFeedEndpoint(), {
@@ -479,6 +569,9 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
     };
   }
 
+  // Per-feed-load Set ensuring no image URL is duplicated across cards in the feed.
+  const usedImageUrls = new Set<string>();
+
   const rawTopNews = toFeedItemList(payload.topNews).map((item, idx) =>
     normalizeFeedArticle(item, idx, 'topNews')
   );
@@ -490,21 +583,24 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
     filterAndPrioritizeItems(
       indiaTopNews.length > 0 ? indiaTopNews : rawTopNews,
       'india'
-    )
+    ),
+    usedImageUrls
   ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
   const wb = assignVariedImages(
     filterAndPrioritizeItems(
       toFeedItemList(payload.wb).map((item, idx) => normalizeFeedArticle(item, idx, 'wb')),
       'india'
-    )
+    ),
+    usedImageUrls
   ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
   const jobs = assignVariedImages(
     filterAndPrioritizeItems(
       toFeedItemList(payload.jobs).map((item, idx) => normalizeFeedJob(item, idx)),
       'india'
-    ).map((job) => ({ ...job, isJob: true }))
+    ).map((job) => ({ ...job, isJob: true })),
+    usedImageUrls
   ).map(({ isJob: _isJob, ...job }) => job);
 
   const rawGlobalFeed = toFeedItemList(payload.global ?? payload.world).map((item, idx) =>
@@ -520,7 +616,8 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
   }
 
   const global = assignVariedImages(
-    filterAndPrioritizeItems(combinedGlobal, 'global')
+    filterAndPrioritizeItems(combinedGlobal, 'global'),
+    usedImageUrls
   ).map((article, idx) => ({
     ...article,
     featured: idx === 0,
@@ -530,7 +627,8 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
     filterAndPrioritizeItems(
       toFeedItemList(payload.tech).map((item, idx) => normalizeFeedArticle(item, idx, 'tech')),
       'global'
-    )
+    ),
+    usedImageUrls
   ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
   const entertainment = assignVariedImages(
@@ -539,7 +637,8 @@ export async function fetchQuickNewsFeed(): Promise<FetchQuickNewsResult> {
         normalizeFeedArticle(item, idx, 'entertainment')
       ),
       'india'
-    )
+    ),
+    usedImageUrls
   ).map((article, idx) => ({ ...article, featured: idx === 0 }));
 
   const updatedAt =
@@ -651,11 +750,22 @@ export async function fetchJobs(): Promise<FetchJobsResult> {
       }
       const data = (await response.json()) as Record<string, JobListing> | null;
       if (data && typeof data === 'object') {
-        const list = Object.entries(data)
+        const list: JobListing[] = Object.entries(data)
           .filter(([, value]) => value && typeof value === 'object' && value.title && value.applyUrl)
           .map(([key, value]) => ({
             ...value,
             id: value.id || key,
+            pdfUrl: sanitizeHttpUrl(value.pdfUrl) ?? null,
+            officialApplyUrl: sanitizeHttpUrl(value.officialApplyUrl) ?? null,
+            applicationStartDate: normalizeNullableString(value.applicationStartDate),
+            applicationEndDate:
+              normalizeNullableString(value.applicationEndDate) ??
+              normalizeNullableString(value.lastDate),
+            vacancies: normalizeJobVacancies(value.vacancies),
+            educationQualification:
+              normalizeNullableString(value.educationQualification) ??
+              normalizeNullableString(value.qualification),
+            experienceCriteria: normalizeNullableString(value.experienceCriteria),
             source: 'firebase' as const,
           }))
           .sort((a, b) => new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime());

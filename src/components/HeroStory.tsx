@@ -1,7 +1,7 @@
-import { ArrowRight, Eye } from 'lucide-react';
+import { ArrowRight, Eye, Heart, MessageSquare } from 'lucide-react';
 import { useRef } from 'react';
 import { getCategoryFallbackImage } from '../lib/categoryFallbackImages';
-import { formatViewsLabel } from '../lib/engagementRtdb';
+import { formatCompactCount, formatViewsLabel } from '../lib/engagementRtdb';
 import { formatPubDate, getSourceHost } from '../lib/firebaseRtdb';
 import { Article } from '../types/news';
 import { ArticleMedia } from './ArticleMedia';
@@ -12,6 +12,8 @@ interface HeroStoryProps {
   article: Article;
   badgeText?: string;
   viewsCount?: number;
+  likesCount?: number;
+  commentsCount?: number;
   onSelect: (article: Article) => void;
   speakingId?: string | null;
   isSpeechSupported?: boolean;
@@ -23,6 +25,8 @@ export function HeroStory({
   article,
   badgeText,
   viewsCount = 0,
+  likesCount = 0,
+  commentsCount = 0,
   onSelect,
   speakingId,
   isSpeechSupported = false,
@@ -156,6 +160,20 @@ export function HeroStory({
               <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
                 <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{formatViewsLabel(viewsCount)}</span>
+              </span>
+              <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <Heart className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(likesCount)}</span>
+              </span>
+              <span aria-hidden="true" className="text-[#a8a59e] dark:text-[#5c5953]">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap shrink-0">
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{formatCompactCount(commentsCount)}</span>
               </span>
             </div>
 
