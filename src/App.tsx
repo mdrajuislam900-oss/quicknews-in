@@ -15,6 +15,7 @@ import { useSpeechReader } from './hooks/useSpeechReader';
 import { assignVariedImages } from './lib/categoryFallbackImages';
 import {
   ArticleStats,
+  recordArticleView,
   sanitizeRtdbKey,
   subscribeAllNewsStats,
 } from './lib/engagementRtdb';
@@ -470,9 +471,18 @@ export default function App() {
     setDrafts((prev) => prev.filter((d) => d.id !== draftId));
   };
 
-  const handleSelectJob = (job: JobListing) => {
-    setSelectedArticle(jobToArticle(job));
-  };
+  const handleOpenArticle = useCallback((article: Article) => {
+    setSelectedArticle(article);
+    // Increment view count exclusively on an explicit user click/open (deduplicated per session).
+    void recordArticleView(article.id);
+  }, []);
+
+  const handleSelectJob = useCallback(
+    (job: JobListing) => {
+      handleOpenArticle(jobToArticle(job));
+    },
+    [handleOpenArticle]
+  );
 
   const renderSidebarHeadline = (story: Article, idx: number, compact = false) => {
     const label = story.displayCategory ?? story.category;
@@ -480,7 +490,7 @@ export default function App() {
     return (
       <button
         type="button"
-        onClick={() => setSelectedArticle(story)}
+        onClick={() => handleOpenArticle(story)}
         className="group flex items-start gap-3 text-left w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]"
       >
         <span
@@ -741,7 +751,7 @@ export default function App() {
                           ? 'World & Global Lead'
                           : undefined
                   }
-                  onSelect={setSelectedArticle}
+                  onSelect={handleOpenArticle}
                   speakingId={speakingId}
                   isSpeechSupported={isSpeechSupported}
                   onToggleSpeak={toggleSpeak}
@@ -903,7 +913,7 @@ export default function App() {
                             layout={layout}
                             viewsCount={getArticleStats(article.id)?.views ?? 0}
                             excludeFallbackUrls={feedImageUrls}
-                            onSelect={setSelectedArticle}
+                            onSelect={handleOpenArticle}
                             speakingId={speakingId}
                             isSpeechSupported={isSpeechSupported}
                             onToggleSpeak={toggleSpeak}
@@ -985,7 +995,7 @@ export default function App() {
           relatedArticles={relatedArticles}
           initialStats={getArticleStats(selectedArticle.id)}
           onClose={() => setSelectedArticle(null)}
-          onSelectArticle={setSelectedArticle}
+          onSelectArticle={handleOpenArticle}
           speakingId={speakingId}
           isSpeechSupported={isSpeechSupported}
           onToggleSpeak={toggleSpeak}

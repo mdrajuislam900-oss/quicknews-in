@@ -6,7 +6,6 @@ import {
   formatCompactCount,
   formatViewsLabel,
   isArticleLiked,
-  recordArticleView,
   subscribeArticleStats,
   toggleArticleLike,
 } from '../lib/engagementRtdb';
@@ -105,7 +104,6 @@ export function ArticleReader({
     const unsubscribe = subscribeArticleStats(article.id, (nextStats) => {
       setStats(nextStats);
     });
-    recordArticleView(article.id);
 
     return () => {
       unsubscribe();
